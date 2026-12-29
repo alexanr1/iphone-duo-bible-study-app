@@ -227,69 +227,20 @@ function markPicks() {
     v.setAttribute('aria-pressed', picks.has(pickKey(place.b, place.c, Number(v.dataset.v))));
 }
 /* ---------- AI ---------- */
-// Each service is called straight from this page with the reader's own key.
-const AIS = {
-  claude: {
-    name: 'Claude', router: 'anthropic/claude-opus-5.6', company: 'Anthropic', keys: 'https://platform.claude.com/settings/keys',
-    headers: key => ({ 'x-api-key': key, 'anthropic-version': '2026-10-21', 'anthropic-dangerous-direct-browser-access': 'true' }),
-    models: 'https://api.anthropic.com/v1/models',
-    url: 'https://api.anthropic.com/v1/messages',
-    extra: { 'anthropic-beta': 'server-side-fallback-2026-07-01' },
-    body: messages => ({ model: 'claude-opus-5-6', max_tokens: 32000, stream: true, output_config: { effort: 'medium' }, fallbacks: 'default', messages }),
-    read(e) {
-      if (e.type === 'content_block_delta' && e.delta.type === 'text_delta') return { text: e.delta.text };
-      if (e.type === 'message_delta') return { stop: { refusal: 'refused', max_tokens: 'cut' }[e.delta.stop_reason] };
-      if (e.type === 'message_stop') return { done: true };
-      if (e.type === 'error') throw Error(e.error?.message);
-    },
-  },
-  chatgpt: {
-    name: 'ChatGPT', router: 'openai/gpt-6.2-sol', company: 'OpenAI', keys: 'https://platform.openai.com/api-keys',
-    headers: key => ({ authorization: 'Bearer ' + key }),
-    models: 'https://api.openai.com/v1/models',
-    url: 'https://api.openai.com/v1/responses',
-    body: input => ({ model: 'gpt-6.2-sol', max_output_tokens: 32000, stream: true, store: false, input }),
-    read(e) {
-      if (e.type === 'response.output_text.delta' || e.type === 'response.refusal.delta') return { text: e.delta };
-      if (e.type === 'response.completed') return { done: true };
-      if (e.type === 'response.incomplete') return { stop: 'cut', done: true };
-      if (e.type === 'response.failed') throw Error(e.response?.error?.message);
-      if (e.type === 'error') throw Error(e.message);
-    },
-  },
-};
-// One sign-in for both, through OpenRouter: https://openrouter.ai/docs/guides/overview/auth/oauth
-const ROUTER = {
-  headers: key => ({ authorization: 'Bearer ' + key }),
-  url: 'https://openrouter.ai/api/v1/chat/completions',
-  body: messages => ({ model: AIS[ai].router, max_tokens: 16000, stream: true, reasoning: { effort: 'medium' }, messages }),
-  read(e) {
-    if (e.error) throw Error(e.error.message);
-    const c = e.choices?.[0];
-    return { text: c?.delta?.content, stop: { content_filter: 'refused', length: 'cut' }[c?.finish_reason] };
-  },
-};
-let ai = AIS[store.get('ai')] ? store.get('ai') : 'claude';
-const keyFor = id => store.get('key-' + id) || '';
-// The reader's own key for this AI wins; otherwise the shared sign-in is used.
-const connection = () => keyFor(ai) ? { ...AIS[ai], key: keyFor(ai), slot: ai }
-  : keyFor('openrouter') ? { ...ROUTER, name: AIS[ai].name, key: keyFor('openrouter'), slot: 'openrouter' } : null;
-let chat = []; // { role, text, ai?, note? }: the first entry is the prompt with its scriptures
+// Google's Gemma, through OpenRouter: https://openrouter.ai/docs/guides/overview/auth/oauth
+// Only ":free" models are listed, so asking never costs anything. The second stands in when the first is busy.
+const MODELS = ['google/gemma-4-31b-it:free', 'google/gemma-4-26b-a4b-it:free'];
+const connection = () => store.get('key-openrouter');
+let chat = []; // { role, text, note? }: the first entry is the prompt with its scriptures
 try { chat = JSON.parse(store.get('chat')) || []; } catch {}
 let running = null, wanted = false; // wanted: Ask AI was tapped before connecting
 
 function renderAI() {
-  const a = AIS[ai], c = connection();
-  $('ai').value = ai;
-  $('ai-state').textContent = !c ? 'Not connected' : c.slot === 'openrouter' ? '' : 'Connected';
-  $('disconnect').hidden = !c;
-  $('credit').hidden = c?.slot !== 'openrouter';
-  $('connect').hidden = !!c;
-  $('key-link').textContent = a.company + ' API account';
-  $('key-link').href = a.keys;
-  $('company').textContent = a.company;
+  const connected = !!connection();
+  $('ai-state').textContent = connected ? 'Signed in' : 'Not signed in';
+  $('disconnect').hidden = !connected;
+  $('connect').hidden = connected;
   $('connect-status').textContent = '';
-  $('key').value = '';
 }
 const base64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const random = () => base64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -301,7 +252,7 @@ async function signIn() {
   const challenge = base64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
   location.assign('https://openrouter.ai/auth?' + new URLSearchParams({
     callback_url: location.origin + location.pathname, code_challenge: challenge, code_challenge_method: 'S256',
-    state, key_label: 'The Bible and Study', limit: '10' }));
+    state, key_label: 'The Bible and Study', limit: '1' }));
 }
 async function finishSignIn() {
   if (!returned) return;
@@ -329,38 +280,19 @@ async function finishSignIn() {
 async function problem(r) {
   let m = '';
   try { m = (await r.json()).error || ''; } catch {}
-  const name = AIS[ai].name, text = `${m.code || ''} ${m.type || ''} ${m.message || ''}`;
-  if (r.status === 402) return 'Your OpenRouter account needs credit. Tap Add credit above, then ask again.';
-  if (connection()?.slot === 'openrouter' && r.status === 401) return 'Your sign-in has ended. Tap Disconnect, then sign in again.';
-  if (connection()?.slot === 'openrouter' && r.status === 403 && /limit|budget/i.test(text)) return 'You’ve reached the spending limit you set on OpenRouter. Raise it there to keep going.';
-  if (/insufficient_quota|credit balance|billing/i.test(text)) return `Your ${name} API account is out of credit. Add some on its billing page, then try again.`;
-  if (r.status === 401) return `${name} didn’t accept that key. Check that you copied all of it, or create a new one.`;
-  if (r.status === 429) return `${name} is limiting requests right now. Wait a minute and try again.`;
-  if (r.status >= 500) return `${name} is busy right now. Try again shortly.`;
-  return m.message ? `${name} says: ${m.message}` : `${name} couldn’t answer (error ${r.status}).`;
+  const text = `${m.code || ''} ${m.message || ''}`;
+  if (r.status === 429) return /per-day|daily/i.test(text) ? 'You’ve used today’s free questions. They start again tomorrow.' : 'Gemma is busy right now. Wait a minute and try again.';
+  if (r.status === 404 && /polic|privacy/i.test(text)) return 'Your OpenRouter privacy settings are blocking Gemma. Allow free models at openrouter.ai/settings/privacy, then try again.';
+  if (r.status === 401) return 'Your sign-in has ended. Tap Sign out, then sign in again.';
+  if (r.status >= 500) return 'Gemma is busy right now. Try again shortly.';
+  return m.message ? `Gemma says: ${m.message}` : `Gemma couldn’t answer (error ${r.status}).`;
 }
 const noConnection = 'Couldn’t reach the AI. Check your connection and try again.';
 
-async function connect(e) {
-  e.preventDefault();
-  const id = ai, a = AIS[id], key = $('key').value.trim(), status = $('connect-status');
-  if (!key) { status.textContent = 'Paste your API key first.'; return; }
-  status.textContent = 'Checking the key…';
-  $('connect-button').disabled = true;
-  try {
-    const r = await fetch(a.models, { headers: a.headers(key) }); // listing models costs nothing
-    if (id !== ai) return;
-    if (!r.ok) { status.textContent = await problem(r); return; }
-    store.set('key-' + id, key);
-    if (!keyFor(id)) { status.textContent = 'This browser won’t save the key. Turn off private browsing and try again.'; return; }
-    renderAI();
-    if (wanted) ask();
-  } catch { status.textContent = noConnection; } finally { $('connect-button').disabled = false; }
-}
 function ask() {
   if (!passages().length || running) return;
   show('study');
-  if (!connection()) { wanted = true; $('connect-status').textContent = `Sign in to get your answer from ${AIS[ai].name}.`; $('study').scrollTop = 0; return; }
+  if (!connection()) { wanted = true; $('connect-status').textContent = 'Sign in to get your answer.'; $('study').scrollTop = 0; return; }
   wanted = false;
   $('scriptures').open = false;
   chat = [{ role: 'user', text: fullPrompt(), title: passages().map(passageName).join('; ') + ` (${translation.short})` }];
@@ -376,20 +308,20 @@ function followUp(e) {
   answer();
 }
 async function answer() {
-  const a = connection(), messages = chat.map(m => ({ role: m.role, content: m.text }));
-  const reply = { role: 'assistant', text: '', ai };
+  const messages = chat.map(m => ({ role: m.role, content: m.text }));
+  const reply = { role: 'assistant', text: '' };
   chat.push(reply);
   running = new AbortController();
   const status = $('chat-status');
   let failed = '', finished = false;
   renderChat();
-  status.textContent = a.name + ' is studying…';
+  status.textContent = 'Gemma is studying…';
   $('chat').lastElementChild.previousElementSibling.scrollIntoView({ block: 'start' });
   try {
-    const r = await fetch(a.url, {
+    const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST', signal: running.signal,
-      headers: { 'content-type': 'application/json', ...a.headers(a.key), ...a.extra },
-      body: JSON.stringify(a.body(messages)),
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + connection() },
+      body: JSON.stringify({ models: MODELS, max_tokens: 16000, stream: true, reasoning: { effort: 'medium' }, messages }),
     });
     if (!r.ok) failed = await problem(r);
     else {
@@ -405,17 +337,18 @@ async function answer() {
           const data = event.split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5)).join('');
           if (data.trim() === '[DONE]') finished = true;
           if (!data.trim() || finished) continue;
-          const got = a.read(JSON.parse(data));
-          if (got?.text) reply.text += got.text;
-          if (got?.stop) reply.note = got.stop === 'cut' ? 'This answer reached its length limit.' : a.name + ' declined to finish this answer.';
-          if (got?.done) finished = true;
+          const e = JSON.parse(data), c = e.choices?.[0];
+          if (e.error) throw Error(e.error.message);
+          reply.text += c?.delta?.content || '';
+          if (c?.finish_reason === 'length') reply.note = 'This answer reached its length limit.';
+          if (c?.finish_reason === 'content_filter') reply.note = 'Gemma declined to finish this answer.';
         }
         drawAnswer($('chat').lastElementChild, reply);
       }
       if (!finished) failed = 'The connection dropped before the answer finished.';
     }
   } catch (e) {
-    failed = e.name === 'AbortError' ? 'Stopped.' : e instanceof TypeError ? noConnection : `${a.name} says: ${e.message || 'something went wrong.'}`;
+    failed = e.name === 'AbortError' ? 'Stopped.' : e instanceof TypeError ? noConnection : `Gemma says: ${e.message || 'something went wrong.'}`;
   }
   running = null;
   if (!reply.text) {
@@ -438,11 +371,11 @@ function renderChat() {
   }));
   $('stop').hidden = !running;
   $('follow').hidden = !!running || !chat.length;
-  $('ask').disabled = $('ai').disabled = $('disconnect').disabled = !!running;
+  $('ask').disabled = $('disconnect').disabled = !!running;
   $('ask').textContent = chat.length ? 'Ask AI again' : 'Ask AI';
 }
 function drawAnswer(n, m) {
-  n.replaceChildren(el('strong', { className: 'who' }, AIS[m.ai].name), ...formatted(m.text), ...(m.note ? [el('p', { className: 'fine' }, m.note)] : []));
+  n.replaceChildren(el('strong', { className: 'who' }, 'Answer'), ...formatted(m.text), ...(m.note ? [el('p', { className: 'fine' }, m.note)] : []));
 }
 // The simple formatting AIs use: headings, lists, quotes, bold and italic. Always built as text, never as HTML.
 function inline(s) {
@@ -652,11 +585,8 @@ $('page').addEventListener('keydown', e => {
 });
 $('prompt').textContent = PROMPT;
 $('clear').onclick = () => { picks.clear(); savePicks(); markPicks(); };
-$('ai').append(...Object.entries(AIS).map(([id, a]) => el('option', { value: id }, a.name)));
-$('ai').onchange = () => { ai = $('ai').value; store.set('ai', ai); $('chat-status').textContent = ''; renderAI(); };
-$('disconnect').onclick = () => { store.set('key-' + connection().slot, ''); renderAI(); };
+$('disconnect').onclick = () => { store.set('key-openrouter', ''); renderAI(); };
 $('sign-in').onclick = signIn;
-$('key-form').onsubmit = connect;
 $('ask').onclick = $('ask-bar').onclick = ask;
 $('follow').onsubmit = followUp;
 $('stop').onclick = () => running?.abort();
