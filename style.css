@@ -222,10 +222,11 @@ body:not(.split) #hide-bible{display:none}
    about 80 points wide and 105 tall, so only the Bible's two rows of controls step aside for it. */
 @media(min-width:600px) and (min-height:600px){
   .duo.wide{--t:0px;--r:0px}
-  .duo.wide main header{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px;padding:8px 84px 6px 16px}
-  .duo.wide #ask-bar{grid-area:1/2/2/4}
-  .duo.wide #translation{grid-area:2/1;justify-self:start;margin-left:8px}
-  .duo.wide :is(#smaller,#larger){grid-row:2}
+  .duo.wide main header{flex-wrap:wrap;padding:8px 84px 6px 16px}
+  .duo.wide #place{flex:0 1 auto;max-width:calc(100% - 92px)}
+  .duo.wide main header::before{content:"";order:1;flex-basis:100%}
+  .duo.wide :is(#translation,#smaller,#larger){order:2}
+  .duo.wide #translation{margin-left:8px}
 }
 
 /* Partly folded, where Safari reports the fold: like a book, the pages meet at the crease;
