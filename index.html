@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://openrouter.ai; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://openrouter.ai https://api.anthropic.com https://api.openai.com; base-uri 'none'; form-action 'self'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>The Bible and Study</title>
 <meta name="description" content="Read and search the Bible on iPhone Duo, folded or unfolded, with or without a connection.">
@@ -48,7 +48,7 @@
     <p>New American Standard Bible®, © The Lockman Foundation. All rights reserved.</p>
     <p>Holy Bible, New International Version®, NIV®, © Biblica, Inc.® All rights reserved worldwide.</p>
     <h2>Offline use</h2>
-    <p>Version 10</p>
+    <p>Version 11</p>
     <p id="offline-status" role="status">Checking…</p>
     <p id="install-tip">To install: tap Share in Safari, then Add to Home Screen. Open it from the Home Screen once while you’re online so it can save the Bible text.</p>
   </div>
@@ -56,16 +56,29 @@
 
 <section id="study" class="panel" aria-label="Study with AI">
   <div class="row ai-row">
-    <h2>Study with Gemma</h2>
+    <label for="ai">Study with</label>
+    <select id="ai"></select>
     <span id="ai-state"></span>
     <button id="disconnect" class="link" hidden>Sign out</button>
   </div>
   <div id="connect" hidden>
-    <h2>Sign in to ask questions</h2>
     <p id="connect-status" role="status"></p>
-    <p>Gemma is Google’s free AI. Sign in once, approve the app, and you come straight back here.</p>
-    <button id="sign-in" class="primary">Sign in</button>
-    <p class="fine">Sign-in is through OpenRouter. You don’t need to add credit, and you get about 50 free questions a day. Google may keep what you send, so leave out personal details.</p>
+    <div id="with-sign-in">
+      <h2>Sign in to ask for free</h2>
+      <p>Gemma is Google’s free AI. Sign in once, approve the app, and you come straight back here.</p>
+      <button id="sign-in" class="primary">Sign in</button>
+      <p class="fine">Sign-in is through OpenRouter. You don’t need to add credit, and you get about 50 free questions a day. Google may keep what you send, so leave out personal details.</p>
+    </div>
+    <form id="key-form" hidden>
+      <h2 id="key-title"></h2>
+      <input id="key" type="password" aria-label="API key" placeholder="Paste API key" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button id="connect-button" class="primary">Connect</button>
+      <details open>
+        <summary id="key-help"></summary>
+        <ol id="key-steps"></ol>
+      </details>
+      <p class="fine">API use is billed separately from a subscription, usually a few cents a question. The key is saved only in this browser, on this device, and sent only to <span id="company"></span>. Don’t save one on a shared device.</p>
+    </form>
   </div>
   <p id="study-empty">Tap verses in the Bible to highlight them, then choose Ask AI.</p>
   <div id="study-ready" hidden>

@@ -227,20 +227,89 @@ function markPicks() {
     v.setAttribute('aria-pressed', picks.has(pickKey(place.b, place.c, Number(v.dataset.v))));
 }
 /* ---------- AI ---------- */
-// Google's Gemma, through OpenRouter: https://openrouter.ai/docs/guides/overview/auth/oauth
-// Only ":free" models are listed, so asking never costs anything. The second stands in when the first is busy.
-const MODELS = ['google/gemma-4-31b-it:free', 'google/gemma-4-26b-a4b-it:free'];
-const connection = () => store.get('key-openrouter');
-let chat = []; // { role, text, note? }: the first entry is the prompt with its scriptures
+const AIS = {
+  // Google's Gemma, through an OpenRouter sign-in: https://openrouter.ai/docs/guides/overview/auth/oauth
+  // Only ":free" models are listed, so asking never costs anything. The second stands in when the first is busy.
+  gemma: {
+    name: 'Gemma', label: 'Gemma (free)', slot: 'key-openrouter',
+    headers: key => ({ authorization: 'Bearer ' + key }),
+    url: 'https://openrouter.ai/api/v1/chat/completions',
+    body: messages => ({ models: ['google/gemma-4-31b-it:free', 'google/gemma-4-26b-a4b-it:free'], max_tokens: 16000, stream: true, reasoning: { effort: 'medium' }, messages }),
+    read(e) {
+      if (e.error) throw Error(e.error.message);
+      const c = e.choices?.[0];
+      return { text: c?.delta?.content, stop: { content_filter: 'refused', length: 'cut' }[c?.finish_reason] };
+    },
+  },
+  // Claude and ChatGPT are called directly with the reader's own API key.
+  claude: {
+    name: 'Claude', slot: 'key-claude', company: 'Anthropic',
+    // Each step is text, with links as [words, address]. Checked against platform.claude.com/docs/en/get-api-key.
+    steps: [
+      ['Open the ', ['Claude Console', 'https://platform.claude.com/'], ' and sign in or create an account. It’s separate from the Claude app.'],
+      ['Open ', ['Billing', 'https://platform.claude.com/spending/billing'], ' and add credit ($5 is the least you can buy). On a Max, Ultra or Team plan? You can claim monthly API credit instead at claude.ai, under Settings, then Billing.'],
+      ['Open ', ['Spend limits', 'https://platform.claude.com/spending/spend-limits'], ' and set a low monthly limit.'],
+      ['Open ', ['API keys', 'https://platform.claude.com/keys/api-keys'], ' and tap Create key. If it first asks how to connect, tap Somewhere else. For Scope, pick a workspace, not Organization.'],
+      ['Copy the key straight away, because it’s shown only once. Come back here, paste it above and tap Connect.'],
+    ],
+    headers: key => ({ 'x-api-key': key, 'anthropic-version': '2026-10-21', 'anthropic-dangerous-direct-browser-access': 'true' }),
+    models: 'https://api.anthropic.com/v1/models',
+    url: 'https://api.anthropic.com/v1/messages',
+    extra: { 'anthropic-beta': 'server-side-fallback-2026-07-01' },
+    body: messages => ({ model: 'claude-opus-5-6', max_tokens: 32000, stream: true, output_config: { effort: 'medium' }, fallbacks: 'default', messages }),
+    read(e) {
+      if (e.type === 'content_block_delta' && e.delta.type === 'text_delta') return { text: e.delta.text };
+      if (e.type === 'message_delta') return { stop: { refusal: 'refused', max_tokens: 'cut' }[e.delta.stop_reason] };
+      if (e.type === 'message_stop') return { done: true };
+      if (e.type === 'error') throw Error(e.error?.message);
+    },
+  },
+  chatgpt: {
+    name: 'ChatGPT', slot: 'key-chatgpt', company: 'OpenAI',
+    // Checked against developers.openai.com/api/docs/quickstart and /guides/spend-limits.
+    steps: [
+      ['Open the ', ['OpenAI Platform', 'https://platform.openai.com/'], ' and sign in or create an account. It may ask to verify your phone number.'],
+      ['Open ', ['Billing', 'https://platform.openai.com/settings/organization/billing/overview'], ' and add credit ($5 is the least you can buy). On ChatGPT Pro or Business? Look there for monthly API credit you can claim instead.'],
+      ['Open ', ['API keys', 'https://platform.openai.com/api-keys'], ' and create a key. Give it a low monthly spend limit, set as a hard limit so it stops there.'],
+      ['Copy the key before you close that window. Come back here, paste it above and tap Connect.'],
+    ],
+    headers: key => ({ authorization: 'Bearer ' + key }),
+    models: 'https://api.openai.com/v1/models',
+    url: 'https://api.openai.com/v1/responses',
+    body: input => ({ model: 'gpt-6.2-sol', max_output_tokens: 32000, stream: true, store: false, input }),
+    read(e) {
+      if (e.type === 'response.output_text.delta' || e.type === 'response.refusal.delta') return { text: e.delta };
+      if (e.type === 'response.completed') return { done: true };
+      if (e.type === 'response.incomplete') return { stop: 'cut', done: true };
+      if (e.type === 'response.failed') throw Error(e.response?.error?.message);
+      if (e.type === 'error') throw Error(e.message);
+    },
+  },
+};
+let ai = AIS[store.get('ai')] ? store.get('ai') : 'gemma';
+const connection = () => store.get(AIS[ai].slot);
+let chat = []; // { role, text, ai, note? }: the first entry is the prompt with its scriptures
 try { chat = JSON.parse(store.get('chat')) || []; } catch {}
 let running = null, wanted = false; // wanted: Ask AI was tapped before connecting
 
 function renderAI() {
-  const connected = !!connection();
-  $('ai-state').textContent = connected ? 'Signed in' : 'Not signed in';
+  const a = AIS[ai], connected = !!connection(), free = ai === 'gemma';
+  $('ai').value = ai;
+  $('ai-state').textContent = connected ? 'Connected' : 'Not connected';
   $('disconnect').hidden = !connected;
+  $('disconnect').textContent = free ? 'Sign out' : 'Remove key';
   $('connect').hidden = connected;
+  $('with-sign-in').hidden = !free;
+  $('key-form').hidden = free;
+  if (!free) {
+    $('key-title').textContent = `Use your own ${a.name} key`;
+    $('key-help').textContent = `How to get a ${a.name} key`;
+    $('key-steps').replaceChildren(...a.steps.map(step => el('li', {}, ...step.map(part =>
+      typeof part === 'string' ? part : el('a', { href: part[1], target: '_blank', rel: 'noopener' }, part[0])))));
+    $('company').textContent = a.company;
+  }
   $('connect-status').textContent = '';
+  $('key').value = '';
 }
 const base64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const random = () => base64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -273,26 +342,49 @@ async function finishSignIn() {
     const key = r.ok && (await r.json()).key;
     if (!key) { status.textContent = 'Sign-in didn’t finish. Tap Sign in to try again.'; return; }
     store.set('key-openrouter', key);
+    store.set('ai', ai = 'gemma');
     renderAI();
     if (saved.wanted) ask();
   } catch { status.textContent = noConnection; }
 }
-async function problem(r) {
+async function problem(r, id = ai) {
   let m = '';
   try { m = (await r.json()).error || ''; } catch {}
-  const text = `${m.code || ''} ${m.message || ''}`;
-  if (r.status === 429) return /per-day|daily/i.test(text) ? 'You’ve used today’s free questions. They start again tomorrow.' : 'Gemma is busy right now. Wait a minute and try again.';
-  if (r.status === 404 && /polic|privacy/i.test(text)) return 'Your OpenRouter privacy settings are blocking Gemma. Allow free models at openrouter.ai/settings/privacy, then try again.';
-  if (r.status === 401) return 'Your sign-in has ended. Tap Sign out, then sign in again.';
-  if (r.status >= 500) return 'Gemma is busy right now. Try again shortly.';
-  return m.message ? `Gemma says: ${m.message}` : `Gemma couldn’t answer (error ${r.status}).`;
+  const name = AIS[id].name, text = `${m.code || ''} ${m.type || ''} ${m.message || ''}`;
+  if (id === 'gemma') {
+    if (r.status === 429 && /per-day|daily/i.test(text)) return 'You’ve used today’s free questions. They start again tomorrow.';
+    if (r.status === 404 && /polic|privacy/i.test(text)) return 'Your OpenRouter privacy settings are blocking Gemma. Allow free models at openrouter.ai/settings/privacy, then try again.';
+    if (r.status === 401) return 'Your sign-in has ended. Tap Sign out, then sign in again.';
+  } else {
+    if (/insufficient_quota|credit balance|billing/i.test(text)) return `Your ${name} API account is out of credit. Add some on its billing page, then try again.`;
+    if (r.status === 401) return `${name} didn’t accept that key. Check that you copied all of it, or create a new one.`;
+  }
+  if (r.status === 429) return `${name} is busy right now. Wait a minute and try again.`;
+  if (r.status >= 500) return `${name} is busy right now. Try again shortly.`;
+  return m.message ? `${name} says: ${m.message}` : `${name} couldn’t answer (error ${r.status}).`;
 }
 const noConnection = 'Couldn’t reach the AI. Check your connection and try again.';
 
+async function connect(e) {
+  e.preventDefault();
+  const id = ai, a = AIS[id], key = $('key').value.trim(), status = $('connect-status');
+  if (!key) { status.textContent = 'Paste your API key first.'; return; }
+  status.textContent = 'Checking the key…';
+  $('connect-button').disabled = true;
+  try {
+    const r = await fetch(a.models, { headers: a.headers(key) }); // listing models costs nothing
+    if (id !== ai) return;
+    if (!r.ok) { status.textContent = await problem(r, id); return; }
+    store.set(a.slot, key);
+    if (!store.get(a.slot)) { status.textContent = 'This browser won’t save the key. Turn off private browsing and try again.'; return; }
+    renderAI();
+    if (wanted) ask();
+  } catch { if (id === ai) status.textContent = noConnection; } finally { $('connect-button').disabled = false; }
+}
 function ask() {
   if (!passages().length || running) return;
   show('study');
-  if (!connection()) { wanted = true; $('connect-status').textContent = 'Sign in to get your answer.'; $('study').scrollTop = 0; return; }
+  if (!connection()) { wanted = true; $('connect-status').textContent = ai === 'gemma' ? 'Sign in to get your answer.' : 'Add your key to get your answer.'; $('study').scrollTop = 0; return; }
   wanted = false;
   $('scriptures').open = false;
   chat = [{ role: 'user', text: fullPrompt(), title: passages().map(passageName).join('; ') + ` (${translation.short})` }];
@@ -302,26 +394,26 @@ function followUp(e) {
   e.preventDefault();
   const q = $('question').value.trim();
   if (!q || running) return;
-  if (!connection()) { $('chat-status').textContent = 'Sign in at the top first.'; return; }
+  if (!connection()) { $('chat-status').textContent = `Connect ${AIS[ai].name} at the top first.`; return; }
   chat.push({ role: 'user', text: q });
   $('question').value = '';
   answer();
 }
 async function answer() {
-  const messages = chat.map(m => ({ role: m.role, content: m.text }));
-  const reply = { role: 'assistant', text: '' };
+  const a = AIS[ai], messages = chat.map(m => ({ role: m.role, content: m.text }));
+  const reply = { role: 'assistant', text: '', ai };
   chat.push(reply);
   running = new AbortController();
   const status = $('chat-status');
   let failed = '', finished = false;
   renderChat();
-  status.textContent = 'Gemma is studying…';
+  status.textContent = a.name + ' is studying…';
   $('chat').lastElementChild.previousElementSibling.scrollIntoView({ block: 'start' });
   try {
-    const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    const r = await fetch(a.url, {
       method: 'POST', signal: running.signal,
-      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + connection() },
-      body: JSON.stringify({ models: MODELS, max_tokens: 16000, stream: true, reasoning: { effort: 'medium' }, messages }),
+      headers: { 'content-type': 'application/json', ...a.headers(connection()), ...a.extra },
+      body: JSON.stringify(a.body(messages)),
     });
     if (!r.ok) failed = await problem(r);
     else {
@@ -337,18 +429,17 @@ async function answer() {
           const data = event.split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5)).join('');
           if (data.trim() === '[DONE]') finished = true;
           if (!data.trim() || finished) continue;
-          const e = JSON.parse(data), c = e.choices?.[0];
-          if (e.error) throw Error(e.error.message);
-          reply.text += c?.delta?.content || '';
-          if (c?.finish_reason === 'length') reply.note = 'This answer reached its length limit.';
-          if (c?.finish_reason === 'content_filter') reply.note = 'Gemma declined to finish this answer.';
+          const got = a.read(JSON.parse(data));
+          if (got?.text) reply.text += got.text;
+          if (got?.stop) reply.note = got.stop === 'cut' ? 'This answer reached its length limit.' : a.name + ' declined to finish this answer.';
+          if (got?.done) finished = true;
         }
         drawAnswer($('chat').lastElementChild, reply);
       }
       if (!finished) failed = 'The connection dropped before the answer finished.';
     }
   } catch (e) {
-    failed = e.name === 'AbortError' ? 'Stopped.' : e instanceof TypeError ? noConnection : `Gemma says: ${e.message || 'something went wrong.'}`;
+    failed = e.name === 'AbortError' ? 'Stopped.' : e instanceof TypeError ? noConnection : `${a.name} says: ${e.message || 'something went wrong.'}`;
   }
   running = null;
   if (!reply.text) {
@@ -371,11 +462,11 @@ function renderChat() {
   }));
   $('stop').hidden = !running;
   $('follow').hidden = !!running || !chat.length;
-  $('ask').disabled = $('disconnect').disabled = !!running;
+  $('ask').disabled = $('ai').disabled = $('disconnect').disabled = !!running;
   $('ask').textContent = chat.length ? 'Ask AI again' : 'Ask AI';
 }
 function drawAnswer(n, m) {
-  n.replaceChildren(el('strong', { className: 'who' }, 'Answer'), ...formatted(m.text), ...(m.note ? [el('p', { className: 'fine' }, m.note)] : []));
+  n.replaceChildren(el('strong', { className: 'who' }, AIS[m.ai]?.name || 'Answer'), ...formatted(m.text), ...(m.note ? [el('p', { className: 'fine' }, m.note)] : []));
 }
 // The simple formatting AIs use: headings, lists, quotes, bold and italic. Always built as text, never as HTML.
 function inline(s) {
@@ -585,7 +676,10 @@ $('page').addEventListener('keydown', e => {
 });
 $('prompt').textContent = PROMPT;
 $('clear').onclick = () => { picks.clear(); savePicks(); markPicks(); };
-$('disconnect').onclick = () => { store.set('key-openrouter', ''); renderAI(); };
+$('ai').append(...Object.entries(AIS).map(([id, a]) => el('option', { value: id }, a.label || a.name)));
+$('ai').onchange = () => { ai = $('ai').value; store.set('ai', ai); $('chat-status').textContent = ''; renderAI(); };
+$('disconnect').onclick = () => { store.set(AIS[ai].slot, ''); renderAI(); };
+$('key-form').onsubmit = connect;
 $('sign-in').onclick = signIn;
 $('ask').onclick = $('ask-bar').onclick = ask;
 $('follow').onsubmit = followUp;

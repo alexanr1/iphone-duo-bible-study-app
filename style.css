@@ -72,11 +72,18 @@ mark{background:var(--mark);color:inherit;border-radius:3px}
 .remove{flex:0 0 44px;font-size:1.4rem;color:var(--soft)}
 #prompt{padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
 .ai-row{justify-content:flex-start;flex-wrap:wrap;gap:0 8px;white-space:nowrap;padding-bottom:10px;margin-bottom:12px;border-bottom:1px solid var(--line)}
-#study .ai-row h2{margin:0}
+.ai-row label{font-weight:600}
+#ai{font-weight:650}
 #ai-state{flex:1;color:var(--soft);font-size:.9rem}
 .primary{display:block;width:100%;min-height:48px;margin-top:12px;padding:8px 12px;background:var(--red);color:var(--on-red);font-weight:650}
 .primary:disabled{opacity:.55}
 #connect{padding:14px;margin-bottom:16px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+#connect summary{padding:14px 0 6px;font-weight:650;cursor:pointer}
+#key{margin-top:6px}
+#connect ol{margin:4px 0 12px;padding-left:22px}
+#connect li{margin-bottom:6px}
+#connect a{color:var(--red);font-weight:600}
+#key{width:100%;min-height:46px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
 #connect-status:not(:empty),#chat-status:not(:empty){margin:8px 0;font-weight:600}
 #study-empty{color:var(--soft)}
 #scriptures summary{min-height:44px;display:flex;align-items:center;font-weight:650;cursor:pointer}
