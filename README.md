@@ -10,12 +10,12 @@ Open it: https://alexanr1.github.io/iphone-duo-bible-study-app/
 - **Other phones:** study on top and the Bible below, or one at a time. Change it at the bottom of Books.
 - **Unfolded:** two equal pages that meet at the crease, with books, search or study on the left and the text on the right.
 - **Search:** words match from their start, so `love` also finds `loved`. Use quotes for an exact phrase. Typing `John 3:16` offers a jump to that verse.
-- **Study:** choose Google's free Gemma (sign in once through OpenRouter), or Claude or ChatGPT with your own API key. Tap verses to highlight them, then Ask AI. Type any other question in the box at the bottom. Scripture references in answers open in the Bible beside them. Sign-ins and keys are kept only in that visitor's browser storage, never in this repository.
+- **Study:** choose Google's free Gemma (sign in once through OpenRouter; free GLM 5.3 stands in when Gemma is busy), or Claude or ChatGPT with your own API key. Tap verses to highlight them, then Ask AI. Type any other question in the box at the bottom. Scripture references in answers open in the Bible beside them. Sign-ins and keys are kept only in that visitor's browser storage, never in this repository.
 - **Offline:** in Safari, tap Share, then Add to Home Screen. Open it from there once while online.
 
 ## Changing it
 
-The site is plain HTML, CSS and JavaScript with no build step. After changing an app file, raise the `APP` number in `sw.js` and the version shown in `index.html` so installed copies update. Raise `DATA` if a Bible text changes.
+The site is plain HTML, CSS and JavaScript with no build step. After changing an app file, set the version in three places so installed copies update: the cover and the book panel in `index.html`, and `APP` in `sw.js`. Versions are the date plus a count for that day, such as `2026.12.29.1`; the count goes up with each update and starts again at 1 on a new day.js` and the version shown in `index.html` so installed copies update. Raise `DATA` if a Bible text changes.
 
 ## Bible text
 

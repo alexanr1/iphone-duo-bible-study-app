@@ -274,3 +274,9 @@ body #study{flex-direction:column;padding:0;overflow:hidden}
 #follow .primary{flex:none;width:auto;min-height:46px;margin:0;padding:0 18px}
 #new-chat{margin-top:4px}
 .ref{border-radius:3px;color:var(--red);text-decoration:underline;text-underline-offset:.18em;text-decoration-thickness:1px}
+
+/* Version number, centred just inside the bottom of the gold frame */
+.cover-version{position:absolute;bottom:26px;left:calc(var(--book-spine) + 15px);right:14px;margin:0;color:#f0cb82;font:600 14px/1 Georgia,serif;font-variant-numeric:lining-nums;letter-spacing:.1em;text-shadow:0 1px 2px #160904}
+@media(max-width:719px),(max-height:460px){
+  .cover-version{bottom:calc(34px + var(--b));left:calc(var(--book-spine) + 16px + var(--l));right:calc(20px + var(--r))}
+}

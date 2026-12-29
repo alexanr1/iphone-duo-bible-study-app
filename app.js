@@ -210,6 +210,26 @@ function togglePick(verse) {
   verse.setAttribute('aria-pressed', picks.has(key));
   savePicks();
 }
+// A finger's width of slack beside the words; the empty end of a short line counts as empty space.
+function onText(verse, e) {
+  const words = document.createRange();
+  words.selectNodeContents(verse);
+  return [...words.getClientRects()].some(r => e.clientX > r.left - 24 && e.clientX < r.right + 24 && e.clientY > r.top - 10 && e.clientY < r.bottom + 10);
+}
+// The thin gap between two verses is a near miss, not empty space.
+const betweenVerses = e => [-12, 12].every(d => document.elementFromPoint(e.clientX, e.clientY + d)?.closest('.verse'));
+// Clears the highlighting in the chapter on screen. Verses picked in other chapters stay in the study pane.
+function clearChapter() {
+  for (const key of picks) if (Math.floor(key / 1e3) === place.b * 1e3 + place.c) picks.delete(key);
+  if (place.v) {
+    place = { ...place, v: null, to: null };
+    for (const v of document.querySelectorAll('.target')) v.classList.remove('target');
+    history.replaceState(null, '', hashFor(place));
+    store.set('place', hashFor(place));
+  }
+  savePicks();
+  markPicks();
+}
 function savePicks() {
   store.set('picks', JSON.stringify([...picks]));
   renderStudy();
@@ -256,16 +276,17 @@ function markPicks() {
 /* ---------- AI ---------- */
 const AIS = {
   // Google's Gemma, through an OpenRouter sign-in: https://openrouter.ai/docs/guides/overview/auth/oauth
-  // Only ":free" models are listed, so asking never costs anything. The second stands in when the first is busy.
+  // Only ":free" models are listed, so asking never costs anything. The later ones stand in when the first is busy.
+  // Both free Gemmas come from one supplier and get busy together, so the last is a different AI from another supplier.
   gemma: {
     name: 'Gemma', label: 'Gemma (free)', slot: 'key-openrouter',
     headers: key => ({ authorization: 'Bearer ' + key }),
     url: 'https://openrouter.ai/api/v1/chat/completions',
-    body: messages => ({ models: ['google/gemma-4-31b-it:free', 'google/gemma-4-26b-a4b-it:free'], max_tokens: 16000, stream: true, reasoning: { effort: 'medium' }, messages }),
+    body: messages => ({ models: ['google/gemma-4-31b-it:free', 'google/gemma-4-26b-a4b-it:free', 'z-ai/glm-5.3:free'], max_tokens: 16000, stream: true, reasoning: { effort: 'medium' }, messages }),
     read(e) {
-      if (e.error) throw Error(e.error.message);
+      if (e.error) throw Object.assign(Error(e.error.message), { busy: e.error.code === 429 || e.error.code >= 500 });
       const c = e.choices?.[0];
-      return { text: c?.delta?.content, stop: { content_filter: 'refused', length: 'cut' }[c?.finish_reason] };
+      return { by: /glm/i.test(e.model) ? 'GLM (Gemma was busy)' : '', text: c?.delta?.content, stop: { content_filter: 'refused', length: 'cut' }[c?.finish_reason] };
     },
   },
   // Claude and ChatGPT are called directly with the reader's own API key.
@@ -374,13 +395,17 @@ async function finishSignIn() {
     resume(saved.wanted);
   } catch { status.textContent = noConnection; }
 }
+const DAILY = 'You’ve used today’s free questions. They start again tomorrow.';
 async function problem(r, id = ai) {
   let m = '';
   try { m = (await r.json()).error || ''; } catch {}
   const name = AIS[id].name, text = `${m.code || ''} ${m.type || ''} ${m.message || ''}`;
   if (id === 'gemma') {
-    if (r.status === 429 && /per-day|daily/i.test(text)) return 'You’ve used today’s free questions. They start again tomorrow.';
+    if (r.status === 429 && /per-day|daily/i.test(text)) return DAILY;
     if (r.status === 404 && /polic|privacy/i.test(text)) return 'Your OpenRouter privacy settings are blocking Gemma. Allow free models at openrouter.ai/settings/privacy, then try again.';
+    if (r.status === 429 && /per-min/i.test(text)) return 'That was a lot of questions in one minute. Wait a minute, then try again.';
+    if (r.status === 429) return 'The free AIs are all crowded right now. This isn’t your daily limit. Try again in a few minutes, or choose Claude or ChatGPT above.';
+    if (r.status >= 500) return `The free AI service is having trouble (error ${r.status}). Try again in a few minutes.`;
     if (r.status === 401) return 'Your sign-in has ended. Tap Sign out, then sign in again.';
   } else {
     if (/insufficient_quota|credit balance|billing/i.test(text)) return `Your ${name} API account is out of credit. Add some on its billing page, then try again.`;
@@ -467,37 +492,56 @@ async function answer() {
   renderChat();
   status.textContent = a.name + ' is studying…';
   $('chat').lastElementChild.previousElementSibling.scrollIntoView({ block: 'start' });
-  try {
-    const r = await fetch(a.url, {
-      method: 'POST', signal: running.signal,
-      headers: { 'content-type': 'application/json', ...a.headers(connection()), ...a.extra },
-      body: JSON.stringify(a.body(messages)),
-    });
-    if (!r.ok) failed = await problem(r);
-    else {
-      const reader = r.body.getReader(), decoder = new TextDecoder();
-      let buffer = '';
-      while (!finished) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true }).replace(/\r/g, '');
-        const events = buffer.split('\n\n');
-        buffer = events.pop();
-        for (const event of events) {
-          const data = event.split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5)).join('');
-          if (data.trim() === '[DONE]') finished = true;
-          if (!data.trim() || finished) continue;
-          const got = a.read(JSON.parse(data));
-          if (got?.text) reply.text += got.text;
-          if (got?.stop) reply.note = got.stop === 'cut' ? 'This answer reached its length limit.' : a.name + ' declined to finish this answer.';
-          if (got?.done) finished = true;
-        }
-        drawAnswer($('chat').lastElementChild, reply);
+  // Free AIs are often busy for a moment, so try three times before giving up.
+  for (let tries = 1; ; tries++) {
+    let busy = false, wait = tries * 5;
+    failed = ''; finished = false;
+    try {
+      const r = await fetch(a.url, {
+        method: 'POST', signal: running.signal,
+        headers: { 'content-type': 'application/json', ...a.headers(connection()), ...a.extra },
+        body: JSON.stringify(a.body(messages)),
+      });
+      if (!r.ok) {
+        failed = await problem(r);
+        busy = (r.status === 429 || r.status >= 500) && failed !== DAILY;
+        wait = Number(r.headers.get('retry-after')) || wait;
       }
-      if (!finished) failed = 'The connection dropped before the answer finished.';
+      else {
+        const reader = r.body.getReader(), decoder = new TextDecoder();
+        let buffer = '';
+        while (!finished) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true }).replace(/\r/g, '');
+          const events = buffer.split('\n\n');
+          buffer = events.pop();
+          for (const event of events) {
+            const data = event.split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5)).join('');
+            if (data.trim() === '[DONE]') finished = true;
+            if (!data.trim() || finished) continue;
+            const got = a.read(JSON.parse(data));
+            if (got?.by) reply.by = got.by;
+            if (got?.text) reply.text += got.text;
+            if (got?.stop) reply.note = got.stop === 'cut' ? 'This answer reached its length limit.' : a.name + ' declined to finish this answer.';
+            if (got?.done) finished = true;
+          }
+          drawAnswer($('chat').lastElementChild, reply);
+        }
+        if (!finished) failed = 'The connection dropped before the answer finished.';
+      }
+    } catch (e) {
+      busy = e.busy;
+      failed = e.name === 'AbortError' ? 'Stopped.' : e instanceof TypeError ? noConnection : `${a.name} says: ${e.message || 'something went wrong.'}`;
     }
-  } catch (e) {
-    failed = e.name === 'AbortError' ? 'Stopped.' : e instanceof TypeError ? noConnection : `${a.name} says: ${e.message || 'something went wrong.'}`;
+    if (!busy || ai !== 'gemma' || reply.text || tries === 3 || wait > 30) break;
+    status.textContent = `The free AIs are busy. Trying again in ${wait} seconds…`;
+    await new Promise(done => {
+      const timer = setTimeout(done, (wait + Math.random()) * 1000);
+      running.signal.addEventListener('abort', () => { clearTimeout(timer); done(); }, { once: true });
+    });
+    if (running.signal.aborted) { failed = 'Stopped.'; break; }
+    status.textContent = a.name + ' is studying…';
   }
   running = null;
   if (/sticking to the bible alone as the source/i.test(reply.text)) { reply.text = BIBLE_ALONE_REPLY; delete reply.note; }
@@ -527,7 +571,7 @@ function renderChat() {
   $('ask').textContent = chat.length ? 'Ask AI again' : 'Ask AI';
 }
 function drawAnswer(n, m) {
-  n.replaceChildren(el('strong', { className: 'who' }, AIS[m.ai]?.name || 'Answer'), ...formatted(m.text), ...(m.note ? [el('p', { className: 'fine' }, m.note)] : []));
+  n.replaceChildren(el('strong', { className: 'who' }, m.by || AIS[m.ai]?.name || 'Answer'), ...formatted(m.text), ...(m.note ? [el('p', { className: 'fine' }, m.note)] : []));
 }
 // The simple formatting AIs use: headings, lists, quotes, bold and italic. Always built as text, never as HTML.
 function inline(s) {
@@ -802,8 +846,10 @@ $('q').oninput = () => { clearTimeout(timer); timer = setTimeout(() => bible && 
 $('scope').onchange = () => bible && runSearch();
 $('search-form').onsubmit = e => { e.preventDefault(); clearTimeout(timer); if (bible) runSearch(); $('q').blur(); };
 $('page').addEventListener('click', e => {
+  if (!getSelection().isCollapsed || e.target.closest('button')) return;
   const verse = e.target.closest('.verse');
-  if (verse && getSelection().isCollapsed) togglePick(verse);
+  if (verse && (!e.detail || onText(verse, e))) togglePick(verse); // detail 0: a screen reader's tap, which has no position
+  else if (verse || !betweenVerses(e)) clearChapter();
 });
 $('page').addEventListener('keydown', e => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.verse')) { e.preventDefault(); togglePick(e.target); }
