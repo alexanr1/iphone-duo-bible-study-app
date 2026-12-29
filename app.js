@@ -9,6 +9,7 @@ const TRANSLATIONS = [
 // Sent in front of every question, and never shown on screen.
 const PROMPT = 'Use the bible alone, no outside text or references and explain these scriptures.  If background context is important, include that';
 const BIBLE_ALONE = 'We are sticking to the Bible Alone as the source of the Truth';
+const BIBLE_ALONE_REPLY = BIBLE_ALONE + '\n\n> “For God is not the author of confusion, but of peace, as in all churches of the saints.” (1 Corinthians 14:33, KJV)';
 // Added to follow-up questions, so the AI turns away the ones the list below can't recognise.
 const RULE = 'If the question below is about, or asks for, any writing or teaching of man outside the Bible (such as commentaries, books, sermons, creeds, theologians or the texts of other religions), do not answer any part of it. Reply with only this sentence: "' + BIBLE_ALONE + '". Questions about the Bible itself, including its people, places, history, words and meaning, are welcome.';
 // Follow-ups that name one of these are answered here, without asking the AI at all.
@@ -55,11 +56,14 @@ const isDuo = () => navigator.maxTouchPoints > 0 &&
   Math.max(screen.width, screen.height) / Math.min(screen.width, screen.height) < 1.6;
 // Asking the style engine is reliable while the phone is folding; innerWidth can lag behind.
 const fits = q => matchMedia(q).matches;
+// Safari 27.1's fold APIs, off by default: Settings > Apps > Safari > Advanced > Feature Flags.
+const bookFold = matchMedia('(horizontal-viewport-segments:2)'), laptopFold = matchMedia('(vertical-viewport-segments:2)');
+const partlyFolded = () => navigator.devicePosture?.type === 'folded' || bookFold.matches || laptopFold.matches;
 let layout = '';
 function setLayout() {
   const duo = isDuo();
   const narrow = fits('(max-width:559.9px)') || (!duo && fits('(max-width:719.9px) and (orientation:portrait)'));
-  layout = !narrow ? 'wide' : store.get('layout') === 'single' ? 'single' : 'split';
+  layout = laptopFold.matches ? 'split' : bookFold.matches || !narrow ? 'wide' : store.get('layout') === 'single' ? 'single' : 'split';
   for (const l of ['wide', 'split', 'single']) document.body.classList.toggle(l, l === layout);
   document.body.classList.toggle('duo', duo);
   markNav();
@@ -73,6 +77,8 @@ function markNav() {
 for (const e of ['resize', 'orientationchange', 'pageshow']) addEventListener(e, setLayout);
 document.addEventListener('visibilitychange', setLayout);
 for (const q of ['(max-width:559.9px)', '(max-width:719.9px)', '(orientation:portrait)']) matchMedia(q).addEventListener('change', setLayout);
+for (const q of [bookFold, laptopFold]) q.addEventListener('change', setLayout);
+navigator.devicePosture?.addEventListener('change', setLayout);
 new ResizeObserver(setLayout).observe(document.documentElement);
 
 /* ---------- reading ---------- */
@@ -218,8 +224,7 @@ function renderStudy() {
   const count = list.reduce((n, p) => n + p.verses.length, 0);
   $('badge').hidden = !count;
   $('badge').textContent = count;
-  $('ask-bar').hidden = !count;
-  $('ask-bar').textContent = `Ask AI about ${count} ${count === 1 ? 'verse' : 'verses'}`;
+  $('ask-bar').disabled = !count || !!running;
   $('picked').replaceChildren(...list.map(p => {
     const remove = el('button', { className: 'remove', onclick: () => { p.keys.forEach(k => picks.delete(k)); savePicks(); markPicks(); } }, '×');
     remove.setAttribute('aria-label', 'Remove ' + passageName(p));
@@ -401,7 +406,7 @@ function followUp(e) {
   const q = $('question').value.trim();
   if (!q || running) return;
   if (MANS_WRITING.test(q)) {
-    chat.push({ role: 'user', text: q, kept: true }, { role: 'assistant', text: BIBLE_ALONE, kept: true });
+    chat.push({ role: 'user', text: q, kept: true }, { role: 'assistant', text: BIBLE_ALONE_REPLY, kept: true });
     $('question').value = $('chat-status').textContent = '';
     store.set('chat', JSON.stringify(chat));
     renderChat();
@@ -458,7 +463,7 @@ async function answer() {
     failed = e.name === 'AbortError' ? 'Stopped.' : e instanceof TypeError ? noConnection : `${a.name} says: ${e.message || 'something went wrong.'}`;
   }
   running = null;
-  if (reply.text.includes(BIBLE_ALONE)) { reply.text = BIBLE_ALONE; delete reply.note; }
+  if (/sticking to the bible alone as the source/i.test(reply.text)) { reply.text = BIBLE_ALONE_REPLY; delete reply.note; }
   if (!reply.text) {
     // Nothing came back: take the question off the conversation so it can be sent again.
     if (reply.note) failed = reply.note;
@@ -480,6 +485,7 @@ function renderChat() {
   $('stop').hidden = !running;
   $('follow').hidden = !!running || !chat.length;
   $('ask').disabled = $('ai').disabled = $('disconnect').disabled = !!running;
+  $('ask-bar').disabled = !!running || !bible || !passages().length;
   $('ask').textContent = chat.length ? 'Ask AI again' : 'Ask AI';
 }
 function drawAnswer(n, m) {
@@ -657,7 +663,7 @@ const unfolded = matchMedia('(min-width:560px) and (min-height:431px)');
 unfolded.addEventListener('change', () => {
   if (unfolded.matches) setCover(false);
   // Folding shut leaves a narrow screen; turning or resizing a wide one does not.
-  else if (fits('(max-width:559.9px)')) setCover(true);
+  else if (fits('(max-width:559.9px)') && !partlyFolded()) setCover(true);
 });
 // A Duo that is already open goes straight to the open Bible, and so does coming back from signing in.
 // Its closed screen is at most 678 points across, even held sideways.
@@ -667,7 +673,7 @@ let returned = null;
   if (store.get('sign-in') && (p.has('code') || p.has('error'))) returned = { code: p.get('code'), state: p.get('state') };
   if (location.search) history.replaceState(null, '', location.pathname + location.hash);
 }
-const openDuo = isDuo() && unfolded.matches && (fits('(min-width:720px)') || Math.min(screen.width, screen.height) >= 600);
+const openDuo = partlyFolded() || isDuo() && unfolded.matches && (fits('(min-width:720px)') || Math.min(screen.width, screen.height) >= 600);
 setCover(!openDuo && !returned);
 if (returned) show('study');
 

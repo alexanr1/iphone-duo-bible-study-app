@@ -99,9 +99,12 @@ textarea{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px s
 .answer li{margin-bottom:.35em}
 .answer blockquote{padding-left:14px;border-left:2px solid var(--line);color:var(--soft)}
 main{grid-template-rows:auto minmax(0,1fr) auto}
-#ask-bar{width:auto;margin:6px calc(12px + var(--r)) 6px calc(12px + var(--l))}
-:is(.wide,.split) #ask-bar{margin-bottom:calc(6px + var(--b))}
-.wide #ask-bar,.split #ask-bar{margin-left:12px}
+#ask-bar{flex:none;width:auto;min-height:40px;margin:0 4px;padding:0 14px;white-space:nowrap}
+#ask-bar:disabled{opacity:.4;cursor:default}
+/* The Bible's own button is on screen, so the study pane doesn't repeat it */
+:is(.wide,.split:not(.no-bible)) #ask{display:none}
+/* Narrow screens have room for Ask AI or the text size buttons, not both */
+body:not(.wide) #ask-bar:disabled,body:not(.wide) #ask-bar:enabled~:is(#smaller,#larger){display:none}
 .wide-button{margin-top:8px}
 .fine{margin-top:8px;color:var(--soft);font-size:.9rem}
 
@@ -180,12 +183,6 @@ body.covered{background:#41251a}
 /* A folded Duo keeps its clock and battery in a strip down the right side. The cover runs
    straight across it, and the title sits well below the clock. */
 @media(max-width:719px) and (orientation:portrait){.book-cover{--r:0px;--l:0px}}
-/* With the book open, a leather edge keeps the white clock readable */
-.duo::after{content:"";position:fixed;inset:0 0 0 auto;width:var(--r);background:#41251a;z-index:5}
-
-/* The Home Screen app draws under the clock and battery, which are always white */
-body::before{content:"";position:fixed;inset:0 0 auto;height:var(--t);background:#41251a;z-index:5}
-
 /* Unfolded, or turned sideways: two equal pages that meet at the crease */
 .wide{grid-template:auto minmax(0,1fr)/minmax(0,1fr) minmax(0,1fr)}
 .wide nav{grid-area:1/1;border-top:0;padding:calc(8px + var(--t)) 16px 0 calc(16px + var(--l))}
@@ -219,4 +216,24 @@ body:not(.split) #hide-bible{display:none}
   main header{padding-top:var(--t);padding-bottom:0}
   #page{padding-top:14px}
   #page h1 b{display:inline;font-size:1.3em;margin-left:.2em}
+}
+
+/* An open Duo: both pages run to every edge of the glass. The clock floats over the top right corner,
+   about 80 points wide and 105 tall, so only the Bible's two rows of controls step aside for it. */
+@media(min-width:600px) and (min-height:600px){
+  .duo.wide{--t:0px;--r:0px}
+  .duo.wide main header{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:4px;padding:8px 84px 6px 16px}
+  .duo.wide #ask-bar{grid-area:1/2/2/4}
+  .duo.wide #translation{grid-area:2/1;justify-self:start;margin-left:8px}
+  .duo.wide :is(#smaller,#larger){grid-row:2}
+}
+
+/* Partly folded, where Safari reports the fold: like a book, the pages meet at the crease;
+   like a laptop, study is above it and the Bible below */
+@media(horizontal-viewport-segments:2){
+  .wide{grid-template-columns:env(viewport-segment-width 0 0,1fr) env(viewport-segment-width 1 0,1fr);column-gap:calc(env(viewport-segment-left 1 0,0px) - env(viewport-segment-right 0 0,0px))}
+}
+@media(vertical-viewport-segments:2){
+  .split:not(.no-bible){grid-template-rows:auto minmax(0,1fr) env(viewport-segment-height 0 1,50%)}
+  .split:not(.no-bible) .panel{margin-bottom:calc(env(viewport-segment-top 0 1,0px) - env(viewport-segment-bottom 0 0,0px))}
 }

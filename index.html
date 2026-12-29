@@ -8,11 +8,8 @@
 <meta name="description" content="Read and search the Bible on iPhone Duo, folded or unfolded, with or without a connection.">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme:light)">
 <meta name="theme-color" content="#121110" media="(prefers-color-scheme:dark)">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<!-- No web app manifest, "capable" or status bar tags: with them, iPhone Duo kept an empty band above the page. -->
 <meta name="apple-mobile-web-app-title" content="Bible &amp; Study">
-<link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="style.css">
@@ -48,7 +45,7 @@
     <p>New American Standard Bible®, © The Lockman Foundation. All rights reserved.</p>
     <p>Holy Bible, New International Version®, NIV®, © Biblica, Inc.® All rights reserved worldwide.</p>
     <h2>Offline use</h2>
-    <p>Version 12</p>
+    <p>Version 13</p>
     <p id="offline-status" role="status">Checking…</p>
     <p id="install-tip">To install: tap Share in Safari, then Add to Home Screen. Open it from the Home Screen once while you’re online so it can save the Bible text.</p>
   </div>
@@ -80,7 +77,7 @@
       <p class="fine">API use is billed separately from a subscription, usually a few cents a question. The key is saved only in this browser, on this device, and sent only to <span id="company"></span>. Don’t save one on a shared device.</p>
     </form>
   </div>
-  <p id="study-empty">Tap verses in the Bible to highlight them, then choose Ask AI.</p>
+  <p id="study-empty">Tap verses in the Bible to highlight them. Nothing is sent until you tap Ask AI above the Bible text.</p>
   <div id="study-ready" hidden>
     <details id="scriptures" open>
       <summary>Highlighted scriptures</summary>
@@ -116,13 +113,13 @@
 <main>
   <header>
     <button id="place" aria-label="Choose a book and chapter"></button>
+    <button id="ask-bar" class="primary" disabled>Ask AI</button>
     <select id="translation" aria-label="Translation"></select>
     <button id="smaller" aria-label="Smaller text">A−</button>
     <button id="larger" aria-label="Larger text">A+</button>
     <button id="hide-bible" aria-label="Hide Bible">Hide</button>
   </header>
   <article id="page" tabindex="-1"><p>Loading the Bible…</p></article>
-  <button id="ask-bar" class="primary" hidden></button>
 </main>
 <script src="app.js"></script>
 </body>
