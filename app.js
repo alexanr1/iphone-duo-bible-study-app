@@ -1,0 +1,291 @@
+'use strict';
+// To add a translation: put its file in data/, then list it here and in sw.js.
+const TRANSLATIONS = [
+  { id: 'kjv', short: 'KJV', name: 'King James Version' },
+  { id: 'asv', short: 'ASV', name: 'American Standard Version (1901)' },
+];
+const NT = 39; // index of Matthew
+const PAGE = 60;
+const ALIASES = { gn: 0, ex: 1, lv: 2, nm: 3, dt: 4, jdg: 6, ps: 18, psalm: 18, prv: 19, qoh: 20, sos: 21, songofsongs: 21, canticles: 21, ezk: 25, dn: 26, mt: 39, mk: 40, lk: 41, jn: 42, jhn: 42, rm: 44, php: 49, phlm: 56, phm: 56, jas: 58, jms: 58, '1jn': 61, '2jn': 62, '3jn': 63, '1pt': 59, '2pt': 60, rv: 65, revelations: 65 };
+
+const $ = id => document.getElementById(id);
+const store = {
+  get: k => { try { return localStorage.getItem('duo-bible-' + k); } catch { return null; } },
+  set: (k, v) => { try { localStorage.setItem('duo-bible-' + k, v); } catch {} },
+};
+function el(tag, props = {}, ...kids) {
+  const n = Object.assign(document.createElement(tag), props);
+  n.append(...kids);
+  return n;
+}
+
+const loaded = {};
+let bible, place = { b: 42, c: 0, v: null };
+let translation = TRANSLATIONS.find(t => t.id === store.get('translation')) || TRANSLATIONS[0];
+let openBook = null, hits = [], shown = 0, highlight = null;
+
+function load(id) {
+  return loaded[id] ||= fetch(`data/${id}.json`)
+    .then(r => { if (!r.ok) throw Error(r.status); return r.json(); })
+    .catch(e => { delete loaded[id]; throw e; });
+}
+
+/* ---------- views ---------- */
+function show(view) {
+  document.body.dataset.view = view;
+  if (view !== 'read') document.body.dataset.panel = view;
+  markNav();
+}
+const wide = matchMedia('(min-width:560px)');
+function markNav() {
+  const { view, panel } = document.body.dataset;
+  for (const b of document.querySelectorAll('nav button'))
+    b.setAttribute('aria-current', b.dataset.go === (wide.matches ? panel : view));
+}
+wide.addEventListener('change', markNav);
+
+/* ---------- reading ---------- */
+const hashFor = p => `#/${bible.names[p.b].replace(/ /g, '-')}/${p.c + 1}${p.v ? '/' + p.v : ''}`;
+function fromHash(hash) {
+  const [, name, c, v] = decodeURIComponent(hash).split('/');
+  const b = bible.names.findIndex(n => n.replace(/ /g, '-') === name);
+  const ch = Number(c) - 1;
+  if (b < 0 || !bible.books[b][ch]) return null;
+  return { b, c: ch, v: bible.books[b][ch][v - 1] ? Number(v) : null };
+}
+function go(p) {
+  const h = hashFor(p);
+  show('read');
+  if (location.hash === h) { place = p; renderPage(); } else location.hash = h;
+}
+function step(p, d) {
+  let { b, c } = p;
+  c += d;
+  if (c < 0) { b--; if (b < 0) return null; c = bible.books[b].length - 1; }
+  else if (c >= bible.books[b].length) { b++; c = 0; if (b > 65) return null; }
+  return { b, c, v: null };
+}
+const label = p => `${bible.names[p.b]} ${p.c + 1}`;
+
+function renderPage() {
+  const page = $('page');
+  $('place').textContent = label(place);
+  const verses = bible.books[place.b][place.c].flatMap((t, i) => t === null ? [] :
+    [el('p', { className: 'verse' + (place.v === i + 1 ? ' target' : '') }, el('sup', {}, String(i + 1)), t)]);
+  const turn = el('div', { className: 'turn' });
+  for (const d of [-1, 1]) {
+    const p = step(place, d);
+    if (p) turn.append(el('button', { onclick: () => go(p) }, d < 0 ? `‹ ${label(p)}` : `${label(p)} ›`));
+  }
+  page.replaceChildren(el('h1', {}, bible.names[place.b] + ' ', el('b', {}, String(place.c + 1))), ...verses, turn);
+  page.scrollTop = 0;
+  page.querySelector('.target')?.scrollIntoView({ block: 'center' });
+  settledWidth = page.clientWidth;
+  rememberSpot();
+  store.set('place', hashFor(place));
+  renderBooks();
+}
+
+// Folding, unfolding, rotating or changing text size reflows the page, so remember
+// the verse at the top and how far into it the reader was, then put it back.
+let anchor = null, settledWidth = 0;
+function rememberSpot() {
+  const page = $('page');
+  // A scroll event can arrive after a reflow but before restoreSpot has run.
+  if (!page.clientHeight || page.clientWidth !== settledWidth) return;
+  const top = page.getBoundingClientRect().top;
+  const verse = page.scrollTop > 0 && [...page.querySelectorAll('.verse')].find(v => v.getBoundingClientRect().bottom > top);
+  if (!verse) { anchor = null; return; }
+  const box = verse.getBoundingClientRect();
+  anchor = { verse, part: Math.max(0, (top - box.top) / box.height), gap: Math.max(0, box.top - top) };
+}
+function restoreSpot() {
+  const page = $('page');
+  if (!page.clientHeight) return;
+  settledWidth = page.clientWidth;
+  if (!anchor?.verse.isConnected) { page.scrollTop = 0; return; }
+  const box = anchor.verse.getBoundingClientRect();
+  page.scrollTop += box.top + anchor.part * box.height - anchor.gap - page.getBoundingClientRect().top;
+}
+$('page').addEventListener('scroll', rememberSpot, { passive: true });
+new ResizeObserver(restoreSpot).observe($('page'));
+
+/* ---------- books ---------- */
+function renderBooks() {
+  const list = $('book-list'), chapters = $('chapter-list');
+  list.hidden = openBook !== null;
+  chapters.hidden = openBook === null;
+  if (openBook === null) {
+    const group = (title, from, to) => {
+      const g = el('div', { className: 'books' });
+      for (let i = from; i < to; i++) {
+        const b = el('button', { onclick: () => { openBook = i; renderBooks(); $('books').scrollTop = 0; } }, bible.names[i]);
+        b.setAttribute('aria-current', i === place.b);
+        g.append(b);
+      }
+      return [el('h2', {}, title), g];
+    };
+    list.replaceChildren(...group('Old Testament', 0, NT), ...group('New Testament', NT, 66));
+  } else {
+    const g = el('div', { className: 'chapters' });
+    bible.books[openBook].forEach((_, c) => {
+      const b = el('button', { onclick: () => go({ b: openBook, c, v: null }) }, String(c + 1));
+      b.setAttribute('aria-label', `${bible.names[openBook]} ${c + 1}`);
+      b.setAttribute('aria-current', openBook === place.b && c === place.c);
+      g.append(b);
+    });
+    chapters.replaceChildren(
+      el('button', { className: 'back', onclick: () => { openBook = null; renderBooks(); } }, '‹ All books'),
+      el('h2', {}, bible.names[openBook]), g);
+  }
+}
+
+/* ---------- search ---------- */
+const squash = s => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+function parseReference(q) {
+  const m = q.trim().match(/^((?:[1-3]\s*)?[a-z][a-z .]*?)\s*(?:(\d+)(?:\s*[:.\s]\s*(\d+))?(?:\s*[-–]\s*\d+)?)?$/i);
+  if (!m) return null;
+  const key = squash(m[1]), names = bible.names.map(squash);
+  let b = names.indexOf(key);
+  if (b < 0) b = ALIASES[key] ?? -1;
+  if (b < 0 && m[2] && key.length > 1) b = names.findIndex(n => n.startsWith(key));
+  if (b < 0) return null;
+  let c = Number(m[2] || 1), v = Number(m[3]) || null;
+  if (bible.books[b].length === 1 && m[2] && !m[3] && c > 1) { v = c; c = 1; }
+  const ch = bible.books[b][c - 1];
+  if (!ch || (v && !ch[v - 1])) return null;
+  return { b, c: c - 1, v };
+}
+// Words match from their start ("love" finds "loved"); quoted phrases match exactly.
+function buildPatterns(q) {
+  const words = s => s.match(/[\p{L}\p{N}'’]+/gu)?.map(w => w.replace(/['’]/g, '')).filter(Boolean) || [];
+  const loose = w => [...w].join("['’]?");
+  const before = "(?<![\\p{L}\\p{N}'’])";
+  const out = [];
+  const rest = q.replace(/["“”]([^"“”]+)["“”]/g, (_, p) => {
+    const w = words(p);
+    if (w.length) out.push(before + w.map(loose).join("[^\\p{L}\\p{N}]+") + '(?![\\p{L}\\p{N}])');
+    return ' ';
+  });
+  for (const w of words(rest)) out.push(before + loose(w) + "[\\p{L}\\p{N}]*");
+  return out;
+}
+function runSearch() {
+  const q = $('q').value.trim(), out = $('results');
+  out.replaceChildren(); hits = []; shown = 0; $('more').hidden = true;
+  store.set('query', q);
+  if (squash(q).length < 2) { $('summary').textContent = 'Use quotes to find an exact phrase, such as “born again”.'; return; }
+  const ref = parseReference(q);
+  if (ref) out.append(el('button', { className: 'result', onclick: () => go(ref) },
+    el('strong', {}, `Go to ${label(ref)}${ref.v ? ':' + ref.v : ''}`)));
+  if (ref && /\d\D*$/.test(q)) { $('summary').textContent = ''; return; }
+  const patterns = buildPatterns(q);
+  if (!patterns.length) { $('summary').textContent = 'Type a word to search for.'; return; }
+  const tests = patterns.map(p => new RegExp(p, 'iu'));
+  highlight = new RegExp(patterns.join('|'), 'giu');
+  const scope = $('scope').value;
+  for (let b = scope === 'nt' ? NT : 0; b < (scope === 'ot' ? NT : 66); b++)
+    bible.books[b].forEach((ch, c) => ch.forEach((t, i) => {
+      if (t && tests.every(r => r.test(t))) hits.push({ b, c, v: i + 1, t });
+    }));
+  $('summary').textContent = hits.length
+    ? `${hits.length.toLocaleString()} ${hits.length === 1 ? 'verse' : 'verses'} in the ${translation.short}`
+    : `No verses in the ${translation.short} match. Try fewer words or another spelling.`;
+  showMore();
+}
+function showMore() {
+  for (const h of hits.slice(shown, shown + PAGE)) {
+    const text = el('span');
+    let at = 0;
+    for (const m of h.t.matchAll(highlight)) {
+      text.append(h.t.slice(at, m.index), el('mark', {}, m[0]));
+      at = m.index + m[0].length;
+    }
+    text.append(h.t.slice(at));
+    $('results').append(el('button', { className: 'result', onclick: () => go({ b: h.b, c: h.c, v: h.v }) },
+      el('strong', {}, `${label(h)}:${h.v}`), text));
+  }
+  shown += PAGE;
+  $('more').hidden = shown >= hits.length;
+}
+
+/* ---------- settings ---------- */
+let size = Math.min(30, Math.max(15, Number(store.get('size')) || 19));
+function setSize(n) {
+  size = Math.min(30, Math.max(15, n));
+  document.documentElement.style.setProperty('--size', size + 'px');
+  $('smaller').disabled = size <= 15; $('larger').disabled = size >= 30;
+  store.set('size', size);
+  restoreSpot();
+}
+async function setTranslation(t) {
+  try {
+    bible = await load(t.id);
+    translation = t;
+    store.set('translation', t.id);
+    $('translation').title = t.name;
+    return true;
+  } catch {
+    return false;
+  } finally { $('translation').value = translation.id; }
+}
+
+/* ---------- offline ---------- */
+async function offline() {
+  const status = $('offline-status');
+  if (matchMedia('(display-mode:standalone)').matches) $('install-tip').hidden = true;
+  if (!('serviceWorker' in navigator)) { status.textContent = 'This browser can’t save the app for offline use.'; return; }
+  status.textContent = 'Saving the Bible text to this device…';
+  try {
+    const reg = await navigator.serviceWorker.register('sw.js');
+    const worker = reg.installing;
+    worker?.addEventListener('statechange', () => {
+      if (worker.state === 'redundant' && !reg.active) status.textContent = 'Couldn’t save for offline use. Reopen the app with a connection to try again.';
+    });
+    await navigator.serviceWorker.ready;
+    status.textContent = 'Ready. The app and every translation are saved on this device.';
+  } catch {
+    status.textContent = 'Couldn’t save for offline use. Reopen the app with a connection to try again.';
+  }
+}
+
+/* ---------- start ---------- */
+for (const b of document.querySelectorAll('nav button')) b.onclick = () => {
+  if (b.dataset.go === 'books' && document.body.dataset.panel === 'books') { openBook = null; if (bible) renderBooks(); }
+  show(b.dataset.go);
+};
+$('place').onclick = () => { if (!bible) return; openBook = place.b; renderBooks(); show('books'); $('books').scrollTop = 0; };
+$('smaller').onclick = () => setSize(size - 1);
+$('larger').onclick = () => setSize(size + 1);
+$('more').onclick = showMore;
+let timer;
+$('q').oninput = () => { clearTimeout(timer); timer = setTimeout(() => bible && runSearch(), 200); };
+$('scope').onchange = () => bible && runSearch();
+$('search-form').onsubmit = e => { e.preventDefault(); clearTimeout(timer); if (bible) runSearch(); $('q').blur(); };
+$('translation').append(...TRANSLATIONS.map(t => el('option', { value: t.id }, t.short)));
+$('translation').onchange = async e => {
+  const ok = await setTranslation(TRANSLATIONS.find(t => t.id === e.target.value));
+  if (!ok) { alert('That translation couldn’t be loaded. Check your connection and try again.'); return; }
+  if (!bible.books[place.b][place.c]) place = { ...place, c: 0, v: null };
+  renderPage(); runSearch();
+};
+addEventListener('hashchange', () => {
+  const p = bible && fromHash(location.hash);
+  if (p) { place = p; show('read'); renderPage(); }
+});
+
+async function start() {
+  if (!await setTranslation(translation)) {
+    $('page').replaceChildren(el('p', {}, 'The Bible text couldn’t be loaded. Check your connection.'),
+      el('button', { className: 'wide-button', onclick: start }, 'Try again'));
+    return;
+  }
+  place = fromHash(location.hash) || fromHash(store.get('place') || '') || place;
+  renderPage();
+  $('q').value = store.get('query') || '';
+  runSearch();
+  offline();
+}
+setSize(size);
+markNav();
+start();
