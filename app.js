@@ -6,7 +6,13 @@ const TRANSLATIONS = [
   { id: 'nasb', short: 'NASB', name: 'New American Standard Bible' },
   { id: 'niv', short: 'NIV', name: 'New International Version' },
 ];
+// Sent in front of every question, and never shown on screen.
 const PROMPT = 'Use the bible alone, no outside text or references and explain these scriptures.  If background context is important, include that';
+const BIBLE_ALONE = 'We are sticking to the Bible Alone as the source of the Truth';
+// Added to follow-up questions, so the AI turns away the ones the list below can't recognise.
+const RULE = 'If the question below is about, or asks for, any writing or teaching of man outside the Bible (such as commentaries, books, sermons, creeds, theologians or the texts of other religions), do not answer any part of it. Reply with only this sentence: "' + BIBLE_ALONE + '". Questions about the Bible itself, including its people, places, history, words and meaning, are welcome.';
+// Follow-ups that name one of these are answered here, without asking the AI at all.
+const MANS_WRITING = /\b(comment(ary|aries)|catechisms?|talmud|mishnah?|midrash|qur['’]?an|koran|hadith|apocrypha|book of mormon|pearl of great price|doctrine and covenants|watchtower|josephus|matthew henry|spurgeon|john calvin|calvin['’]s|calvinism|martin luther|john wesley|augustine|aquinas|c\.? ?s\.? lewis|john macarthur|john piper|billy graham|scofield|bonhoeffer|tozer)\b/i;
 const NT = 39; // index of Matthew
 const PAGE = 60;
 const ALIASES = { gn: 0, ex: 1, lv: 2, nm: 3, dt: 4, jdg: 6, ps: 18, psalm: 18, prv: 19, qoh: 20, sos: 21, songofsongs: 21, canticles: 21, ezk: 25, dn: 26, mt: 39, mk: 40, lk: 41, jn: 42, jhn: 42, rm: 44, php: 49, phlm: 56, phm: 56, jas: 58, jms: 58, '1jn': 61, '2jn': 62, '3jn': 63, '1pt': 59, '2pt': 60, rv: 65, revelations: 65 };
@@ -201,9 +207,9 @@ function passages() {
   return out;
 }
 const passageName = p => `${label(p)}:${p.from}${p.to > p.from ? '-' + p.to : ''}`;
-function fullPrompt() {
-  return [PROMPT, ...passages().map(p => `${passageName(p)} (${translation.short})\n` +
-    p.verses.map(([v, t]) => p.verses.length > 1 ? `${v} ${t}` : t).join('\n'))].join('\n\n');
+function scriptureText() {
+  return passages().map(p => `${passageName(p)} (${translation.short})\n` +
+    p.verses.map(([v, t]) => p.verses.length > 1 ? `${v} ${t}` : t).join('\n')).join('\n\n');
 }
 function renderStudy() {
   const list = passages();
@@ -387,20 +393,30 @@ function ask() {
   if (!connection()) { wanted = true; $('connect-status').textContent = ai === 'gemma' ? 'Sign in to get your answer.' : 'Add your key to get your answer.'; $('study').scrollTop = 0; return; }
   wanted = false;
   $('scriptures').open = false;
-  chat = [{ role: 'user', text: fullPrompt(), title: passages().map(passageName).join('; ') + ` (${translation.short})` }];
+  chat = [{ role: 'user', text: scriptureText(), title: passages().map(passageName).join('; ') + ` (${translation.short})` }];
   answer();
 }
 function followUp(e) {
   e.preventDefault();
   const q = $('question').value.trim();
   if (!q || running) return;
+  if (MANS_WRITING.test(q)) {
+    chat.push({ role: 'user', text: q, kept: true }, { role: 'assistant', text: BIBLE_ALONE, kept: true });
+    $('question').value = $('chat-status').textContent = '';
+    store.set('chat', JSON.stringify(chat));
+    renderChat();
+    return;
+  }
   if (!connection()) { $('chat-status').textContent = `Connect ${AIS[ai].name} at the top first.`; return; }
   chat.push({ role: 'user', text: q });
   $('question').value = '';
   answer();
 }
 async function answer() {
-  const a = AIS[ai], messages = chat.map(m => ({ role: m.role, content: m.text }));
+  const a = AIS[ai];
+  // "kept" entries were answered here and are not sent. Conversations saved by older versions already start with the prompt.
+  const messages = chat.filter(m => !m.kept).map((m, i) => ({ role: m.role, content: m.role === 'assistant' || m.text.startsWith(PROMPT) ? m.text
+    : [PROMPT, ...(i ? [RULE] : []), m.text].join('\n\n') }));
   const reply = { role: 'assistant', text: '', ai };
   chat.push(reply);
   running = new AbortController();
@@ -442,6 +458,7 @@ async function answer() {
     failed = e.name === 'AbortError' ? 'Stopped.' : e instanceof TypeError ? noConnection : `${a.name} says: ${e.message || 'something went wrong.'}`;
   }
   running = null;
+  if (reply.text.includes(BIBLE_ALONE)) { reply.text = BIBLE_ALONE; delete reply.note; }
   if (!reply.text) {
     // Nothing came back: take the question off the conversation so it can be sent again.
     if (reply.note) failed = reply.note;
@@ -674,7 +691,6 @@ $('page').addEventListener('click', e => {
 $('page').addEventListener('keydown', e => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.verse')) { e.preventDefault(); togglePick(e.target); }
 });
-$('prompt').textContent = PROMPT;
 $('clear').onclick = () => { picks.clear(); savePicks(); markPicks(); };
 $('ai').append(...Object.entries(AIS).map(([id, a]) => el('option', { value: id }, a.label || a.name)));
 $('ai').onchange = () => { ai = $('ai').value; store.set('ai', ai); $('chat-status').textContent = ''; renderAI(); };

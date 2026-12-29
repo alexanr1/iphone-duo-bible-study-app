@@ -70,7 +70,6 @@ mark{background:var(--mark);color:inherit;border-radius:3px}
 .pick .result{flex:1;min-width:0;border-bottom:0}
 .pick .result span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .remove{flex:0 0 44px;font-size:1.4rem;color:var(--soft)}
-#prompt{padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
 .ai-row{justify-content:flex-start;flex-wrap:wrap;gap:0 8px;white-space:nowrap;padding-bottom:10px;margin-bottom:12px;border-bottom:1px solid var(--line)}
 .ai-row label{font-weight:600}
 #ai{font-weight:650}
