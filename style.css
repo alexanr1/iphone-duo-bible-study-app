@@ -140,10 +140,20 @@ textarea{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px s
 .book-cover.is-opening .cover-book{transform-origin:left center;animation:cover-turn .24s ease-in forwards;pointer-events:none}
 @keyframes cover-turn{to{transform:perspective(950px) rotateY(-65deg) translateX(-8%);opacity:0}}
 @media(prefers-reduced-motion:reduce){.book-cover.is-opening .cover-book{animation:none}}
-/* Additions for this app: screen cut-outs, and room for one verse when the screen is short */
+/* Additions for this app */
 .book-cover{padding:calc(10px + var(--t)) calc(10px + var(--r)) calc(10px + var(--b)) calc(10px + var(--l));user-select:none;-webkit-user-select:none}
-.book-cover .cover-book>*{margin-block:0}
-@media(max-height:460px){.cover-book{min-height:calc(100dvh - 20px);gap:6px;padding-block:18px}.cover-heading{font-size:28px}.cover-scripture{font-size:14px;max-width:46ch;line-height:1.25}.cover-scripture.second{display:none}}
+body.covered{background:#41251a}
+/* On a closed phone the book is the whole screen, with the gold frame kept clear of cut-outs and rounded corners */
+@media(max-width:719px),(max-height:460px){
+  .book-cover{padding:0;overflow:hidden}
+  .book-cover .cover-book{width:100%;height:100%;min-height:0;border:0;border-radius:0;box-shadow:inset 11px 0 15px #100703b8,inset -4px 0 7px #180c07a8;padding:calc(24px + var(--t)) calc(30px + var(--r)) calc(24px + var(--b)) calc(var(--book-spine) + 30px + var(--l))}
+  .cover-book::before{inset:calc(18px + var(--t)) calc(18px + var(--r)) calc(18px + var(--b)) calc(var(--book-spine) + 16px + var(--l));border-radius:4px 16px 16px 4px}
+  .cover-book::after{width:calc(var(--book-spine) + var(--l));border-radius:0}
+  .cover-book .binding-stitch{top:0;bottom:0;left:calc(var(--book-spine) + 4px + var(--l))}
+  .cover-book .cover-heading{font-size:clamp(28px,min(10.5vw,13dvh),64px)}
+}
+/* The Home Screen app draws under the clock and battery, which are always white */
+body::before{content:"";position:fixed;inset:0 0 auto;height:var(--t);background:#41251a;z-index:5}
 
 /* Unfolded, or turned sideways: two equal pages that meet at the crease */
 .wide{grid-template:auto minmax(0,1fr)/minmax(0,1fr) minmax(0,1fr)}

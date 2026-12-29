@@ -368,6 +368,9 @@ function setCover(on) {
   cover.hidden = !on;
   cover.classList.remove('is-opening');
   for (const n of behind) n.inert = on;
+  // Safari tints its own bars from this colour.
+  for (const m of document.querySelectorAll('meta[name=theme-color]'))
+    m.content = on ? '#41251a' : m.media.includes('dark') ? '#121110' : '#ffffff';
 }
 function openCover() {
   if (cover.hidden || cover.classList.contains('is-opening')) return;

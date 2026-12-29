@@ -1,5 +1,5 @@
 // Raise APP when any app file changes, and DATA when a Bible text changes.
-const APP = 'duo-bible-app-3';
+const APP = 'duo-bible-app-4';
 const DATA = 'duo-bible-data-1';
 const APP_FILES = ['./', 'app.js', 'style.css', 'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/leather-cover.webp'];
 const DATA_FILES = ['data/kjv.json', 'data/asv.json', 'data/nasb.json', 'data/niv.json'];
