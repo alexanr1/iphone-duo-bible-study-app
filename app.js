@@ -41,15 +41,26 @@ function load(id) {
 function show(view) {
   document.body.dataset.view = view;
   if (view !== 'read') document.body.dataset.panel = view;
+  else document.body.classList.remove('no-bible');
   markNav();
 }
-const wide = matchMedia('(min-width:560px)');
+// The Duo's screens are about 1.4 times as tall as they are wide; other phones are 1.75 or more.
+const isDuo = () => navigator.maxTouchPoints > 0 &&
+  Math.max(screen.width, screen.height) / Math.min(screen.width, screen.height) < 1.6;
+let layout = '';
+function setLayout() {
+  const choice = store.get('layout') || 'auto', duo = isDuo();
+  const narrow = innerWidth < 560 || (!duo && innerWidth < 720 && innerHeight > innerWidth);
+  layout = !narrow ? 'wide' : choice === 'auto' ? (duo ? 'single' : 'split') : choice;
+  for (const l of ['wide', 'split', 'single']) document.body.classList.toggle(l, l === layout);
+  markNav();
+}
 function markNav() {
   const { view, panel } = document.body.dataset;
   for (const b of document.querySelectorAll('nav button'))
-    b.setAttribute('aria-current', b.dataset.go === (wide.matches ? panel : view));
+    b.setAttribute('aria-current', b.dataset.go === (layout === 'single' ? view : panel));
 }
-wide.addEventListener('change', markNav);
+addEventListener('resize', setLayout);
 
 /* ---------- reading ---------- */
 const hashFor = p => `#/${bible.names[p.b].replace(/ /g, '-')}/${p.c + 1}${p.v ? '/' + p.v : ''}`;
@@ -183,11 +194,10 @@ function passages() {
   return out;
 }
 const passageName = p => `${label(p)}:${p.from}${p.to > p.from ? '-' + p.to : ''}`;
-function fullPrompt() {
-  const question = $('question').value.trim();
-  return [PROMPT, ...(question ? ['My question: ' + question] : []),
-    ...passages().map(p => `${passageName(p)} (${translation.short})\n` +
-      p.verses.map(([v, t]) => p.verses.length > 1 ? `${v} ${t}` : t).join('\n'))].join('\n\n');
+function fullPrompt(question = '') {
+  return [PROMPT, ...passages().map(p => `${passageName(p)} (${translation.short})\n` +
+      p.verses.map(([v, t]) => p.verses.length > 1 ? `${v} ${t}` : t).join('\n')),
+    ...(question ? ['Follow-up question: ' + question] : [])].join('\n\n');
 }
 function renderStudy() {
   const list = passages();
@@ -196,7 +206,7 @@ function renderStudy() {
   const count = list.reduce((n, p) => n + p.verses.length, 0);
   $('badge').hidden = !count;
   $('badge').textContent = count;
-  $('ask-status').textContent = '';
+  $('ask-status').textContent = $('follow-status').textContent = '';
   $('picked').replaceChildren(...list.map(p => {
     const remove = el('button', { className: 'remove', onclick: () => { p.keys.forEach(k => picks.delete(k)); savePicks(); markPicks(); } }, '×');
     remove.setAttribute('aria-label', 'Remove ' + passageName(p));
@@ -212,21 +222,30 @@ function markPicks() {
 }
 // Very long links can be refused, so past this length only the copied prompt is used.
 const LINK_LIMIT = 6000;
-let linkFits = true;
+const followUp = () => $('question').value.trim();
 function updateLinks() {
-  const q = encodeURIComponent(fullPrompt());
-  linkFits = q.length <= LINK_LIMIT;
-  $('ask-claude').href = 'https://claude.ai/new' + (linkFits ? '?q=' + q : '');
-  $('ask-chatgpt').href = 'https://chatgpt.com/' + (linkFits ? '?q=' + q : '');
+  for (const [kind, text] of [['ask', fullPrompt()], ['follow', fullPrompt(followUp())]]) {
+    const q = encodeURIComponent(text), query = q.length <= LINK_LIMIT ? '?q=' + q : '';
+    $(kind + '-claude').href = 'https://claude.ai/new' + query;
+    $(kind + '-chatgpt').href = 'https://chatgpt.com/' + query;
+  }
 }
-async function copyPrompt(app) {
+async function send(e, kind, app) {
+  const status = $(kind + '-status');
+  if (kind === 'follow' && !followUp()) {
+    e.preventDefault();
+    status.textContent = 'Type a follow-up question first.';
+    $('question').focus();
+    return;
+  }
+  const linkFits = e.currentTarget.href.includes('?q=');
   try {
-    await navigator.clipboard.writeText(fullPrompt());
-    $('ask-status').textContent = !app ? 'Copied.' : linkFits
+    await navigator.clipboard.writeText(fullPrompt(kind === 'follow' ? followUp() : ''));
+    status.textContent = linkFits
       ? `Copied and opening ${app}. If the message box is empty, paste.`
       : `This is too long to fill in automatically. It’s copied, so paste it into ${app}.`;
   } catch {
-    $('ask-status').textContent = 'Couldn’t copy the prompt. Check that this browser allows copying.';
+    status.textContent = 'Couldn’t copy the prompt. Check that this browser allows copying.';
   }
 }
 
@@ -347,14 +366,14 @@ const cover = $('cover'), behind = ['nav', 'main', '.panel'].flatMap(s => [...do
 function setCover(on) {
   document.body.classList.toggle('covered', on);
   cover.hidden = !on;
-  cover.classList.remove('opening');
+  cover.classList.remove('is-opening');
   for (const n of behind) n.inert = on;
 }
 function openCover() {
-  if (cover.hidden || cover.classList.contains('opening')) return;
+  if (cover.hidden || cover.classList.contains('is-opening')) return;
   if (matchMedia('(prefers-reduced-motion:reduce)').matches) return setCover(false);
-  cover.classList.add('opening');
-  setTimeout(() => setCover(false), 260);
+  cover.classList.add('is-opening');
+  setTimeout(() => setCover(false), 240);
 }
 let swipe = null;
 cover.addEventListener('pointerdown', e => { swipe = { x: e.clientX, y: e.clientY }; });
@@ -367,7 +386,7 @@ const unfolded = matchMedia('(min-width:560px) and (min-height:431px)');
 unfolded.addEventListener('change', () => {
   if (unfolded.matches) setCover(false);
   // Folding shut leaves a narrow screen; turning or resizing a wide one does not.
-  else if (!wide.matches) setCover(true);
+  else if (innerWidth < 560) setCover(true);
 });
 setCover(true);
 
@@ -393,11 +412,12 @@ $('page').addEventListener('keydown', e => {
 });
 $('prompt').textContent = PROMPT;
 $('question').value = store.get('question') || '';
-$('question').oninput = () => { store.set('question', $('question').value); updateLinks(); };
+$('question').oninput = () => { store.set('question', $('question').value); $('follow-status').textContent = ''; updateLinks(); };
 $('clear').onclick = () => { picks.clear(); savePicks(); markPicks(); };
-$('copy').onclick = () => copyPrompt();
-$('ask-claude').onclick = () => { copyPrompt('Claude'); };
-$('ask-chatgpt').onclick = () => { copyPrompt('ChatGPT'); };
+for (const kind of ['ask', 'follow']) {
+  $(kind + '-claude').onclick = e => { send(e, kind, 'Claude'); };
+  $(kind + '-chatgpt').onclick = e => { send(e, kind, 'ChatGPT'); };
+}
 $('translation').append(...TRANSLATIONS.map(t => el('option', { value: t.id }, t.short)));
 $('translation').onchange = async e => {
   const ok = await setTranslation(TRANSLATIONS.find(t => t.id === e.target.value));
@@ -423,6 +443,9 @@ async function start() {
   runSearch();
   offline();
 }
+$('hide-bible').onclick = () => document.body.classList.add('no-bible');
+$('layout').value = store.get('layout') || 'auto';
+$('layout').onchange = () => { store.set('layout', $('layout').value); setLayout(); };
 setSize(size);
-markNav();
+setLayout();
 start();

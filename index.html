@@ -14,15 +14,16 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body data-view="read" data-panel="study" class="covered">
-<section id="cover" aria-label="Cover">
-  <div class="book">
-    <i class="stitch" aria-hidden="true"></i>
-    <h1>The Bible<span>and Study</span></h1>
-    <p class="ornament" aria-hidden="true">✦</p>
-    <blockquote>“The grass withereth, the flower fadeth: but the word of our God shall stand for ever.”<cite>Isaiah 40:8 · KJV</cite></blockquote>
-    <blockquote class="second">“All scripture is given by inspiration of God…<br>That the man of God may be perfect, thoroughly furnished unto all good works.”<cite>2 Timothy 3:16–17 · KJV</cite></blockquote>
-    <p class="hint" aria-hidden="true">← Swipe to open</p>
-    <button id="open-cover" aria-label="Open The Bible and Study. Tap or swipe left."></button>
+<section id="cover" class="book-cover" aria-label="The Bible and Study book cover">
+  <div class="cover-book">
+    <span class="binding-stitch" aria-hidden="true"></span>
+    <div class="cover-ornament" aria-hidden="true">◆</div>
+    <h1 class="cover-heading">The Bible<span>and Study</span></h1>
+    <div class="cover-ornament" aria-hidden="true">✦</div>
+    <blockquote class="cover-scripture">“The grass withereth, the flower fadeth: but the word of our God shall stand for ever.”<cite>Isaiah 40:8 · KJV</cite></blockquote>
+    <blockquote class="cover-scripture second">“All scripture is given by inspiration of God…<br>That the man of God may be perfect, thoroughly furnished unto all good works.”<cite>2 Timothy 3:16–17 · KJV</cite></blockquote>
+    <p class="cover-swipe-hint" aria-hidden="true">← Swipe to open</p>
+    <button type="button" id="open-cover" class="cover-open" aria-label="Open The Bible and Study. Tap or swipe left."></button>
   </div>
 </section>
 <nav aria-label="Main">
@@ -36,6 +37,12 @@
   <div id="book-list"></div>
   <div id="chapter-list" hidden></div>
   <div class="offline">
+    <h2><label for="layout">Layout on a narrow screen</label></h2>
+    <select id="layout">
+      <option value="auto">Automatic</option>
+      <option value="split">Study on top, Bible below</option>
+      <option value="single">One at a time</option>
+    </select>
     <h2>Translations</h2>
     <p>King James Version (1769 text) and American Standard Version (1901): public domain in the United States.</p>
     <p>New American Standard Bible®, © The Lockman Foundation. All rights reserved.</p>
@@ -56,15 +63,19 @@
     <div id="picked"></div>
     <h2>Prompt</h2>
     <p id="prompt"></p>
-    <label for="question">Your question (optional)</label>
-    <textarea id="question" rows="2"></textarea>
     <div class="ask">
       <a id="ask-claude" target="_blank" rel="noopener">Ask Claude</a>
       <a id="ask-chatgpt" target="_blank" rel="noopener">Ask ChatGPT</a>
     </div>
-    <button id="copy" class="wide-button">Copy prompt and scriptures</button>
     <p id="ask-status" role="status"></p>
-    <p class="fine">Each opens with your own account and keeps you signed in there. The prompt is copied too, so if the message box is empty, paste it.</p>
+    <h2><label for="question">Follow-up question</label></h2>
+    <textarea id="question" rows="2"></textarea>
+    <div class="ask follow">
+      <a id="follow-claude" target="_blank" rel="noopener">Follow up in Claude</a>
+      <a id="follow-chatgpt" target="_blank" rel="noopener">Follow up in ChatGPT</a>
+    </div>
+    <p id="follow-status" role="status"></p>
+    <p class="fine">Answers open in Claude or ChatGPT with your own account. A follow-up starts a new chat with the same prompt and scriptures. Everything is copied too, so if the message box is empty, paste it.</p>
   </div>
 </section>
 
@@ -88,6 +99,7 @@
     <select id="translation" aria-label="Translation"></select>
     <button id="smaller" aria-label="Smaller text">A−</button>
     <button id="larger" aria-label="Larger text">A+</button>
+    <button id="hide-bible" aria-label="Hide Bible">Hide</button>
   </header>
   <article id="page" tabindex="-1"><p>Loading the Bible…</p></article>
 </main>
