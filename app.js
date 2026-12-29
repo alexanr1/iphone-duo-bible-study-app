@@ -195,10 +195,9 @@ function passages() {
   return out;
 }
 const passageName = p => `${label(p)}:${p.from}${p.to > p.from ? '-' + p.to : ''}`;
-function fullPrompt(question = '') {
+function fullPrompt() {
   return [PROMPT, ...passages().map(p => `${passageName(p)} (${translation.short})\n` +
-      p.verses.map(([v, t]) => p.verses.length > 1 ? `${v} ${t}` : t).join('\n')),
-    ...(question ? ['Follow-up question: ' + question] : [])].join('\n\n');
+    p.verses.map(([v, t]) => p.verses.length > 1 ? `${v} ${t}` : t).join('\n'))].join('\n\n');
 }
 function renderStudy() {
   const list = passages();
@@ -207,7 +206,8 @@ function renderStudy() {
   const count = list.reduce((n, p) => n + p.verses.length, 0);
   $('badge').hidden = !count;
   $('badge').textContent = count;
-  $('ask-status').textContent = $('follow-status').textContent = '';
+  $('ask-bar').hidden = !count;
+  $('ask-bar').textContent = `Ask AI about ${count} ${count === 1 ? 'verse' : 'verses'}`;
   $('picked').replaceChildren(...list.map(p => {
     const remove = el('button', { className: 'remove', onclick: () => { p.keys.forEach(k => picks.delete(k)); savePicks(); markPicks(); } }, '×');
     remove.setAttribute('aria-label', 'Remove ' + passageName(p));
@@ -215,39 +215,204 @@ function renderStudy() {
       el('button', { className: 'result', onclick: () => go({ b: p.b, c: p.c, v: p.from }) },
         el('strong', {}, `${passageName(p)} (${translation.short})`), el('span', {}, p.verses.map(x => x[1]).join(' '))), remove);
   }));
-  updateLinks();
 }
 function markPicks() {
   for (const v of document.querySelectorAll('.verse'))
     v.setAttribute('aria-pressed', picks.has(pickKey(place.b, place.c, Number(v.dataset.v))));
 }
-// Very long links can be refused, so past this length only the copied prompt is used.
-const LINK_LIMIT = 6000;
-const followUp = () => $('question').value.trim();
-function updateLinks() {
-  for (const [kind, text] of [['ask', fullPrompt()], ['follow', fullPrompt(followUp())]]) {
-    const q = encodeURIComponent(text), query = q.length <= LINK_LIMIT ? '?q=' + q : '';
-    $(kind + '-claude').href = 'https://claude.ai/new' + query;
-    $(kind + '-chatgpt').href = 'https://chatgpt.com/' + query;
-  }
+/* ---------- AI ---------- */
+// Each service is called straight from this page with the reader's own key.
+const AIS = {
+  claude: {
+    name: 'Claude', company: 'Anthropic', plan: 'Claude', keys: 'https://platform.claude.com/settings/keys',
+    headers: key => ({ 'x-api-key': key, 'anthropic-version': '2026-10-21', 'anthropic-dangerous-direct-browser-access': 'true' }),
+    models: 'https://api.anthropic.com/v1/models',
+    url: 'https://api.anthropic.com/v1/messages',
+    extra: { 'anthropic-beta': 'server-side-fallback-2026-07-01' },
+    body: messages => ({ model: 'claude-opus-5-6', max_tokens: 32000, stream: true, output_config: { effort: 'medium' }, fallbacks: 'default', messages }),
+    read(e) {
+      if (e.type === 'content_block_delta' && e.delta.type === 'text_delta') return { text: e.delta.text };
+      if (e.type === 'message_delta') return { stop: { refusal: 'refused', max_tokens: 'cut' }[e.delta.stop_reason] };
+      if (e.type === 'message_stop') return { done: true };
+      if (e.type === 'error') throw Error(e.error?.message);
+    },
+  },
+  chatgpt: {
+    name: 'ChatGPT', company: 'OpenAI', plan: 'ChatGPT', keys: 'https://platform.openai.com/api-keys',
+    headers: key => ({ authorization: 'Bearer ' + key }),
+    models: 'https://api.openai.com/v1/models',
+    url: 'https://api.openai.com/v1/responses',
+    body: input => ({ model: 'gpt-6.2-sol', max_output_tokens: 32000, stream: true, store: false, input }),
+    read(e) {
+      if (e.type === 'response.output_text.delta' || e.type === 'response.refusal.delta') return { text: e.delta };
+      if (e.type === 'response.completed') return { done: true };
+      if (e.type === 'response.incomplete') return { stop: 'cut', done: true };
+      if (e.type === 'response.failed') throw Error(e.response?.error?.message);
+      if (e.type === 'error') throw Error(e.message);
+    },
+  },
+};
+let ai = AIS[store.get('ai')] ? store.get('ai') : 'claude';
+const keyFor = id => store.get('key-' + id) || '';
+let chat = []; // { role, text, ai?, note? }: the first entry is the prompt with its scriptures
+try { chat = JSON.parse(store.get('chat')) || []; } catch {}
+let running = null, wanted = false; // wanted: Ask AI was tapped before connecting
+
+function renderAI() {
+  const a = AIS[ai], connected = !!keyFor(ai);
+  $('ai').value = ai;
+  $('ai-state').textContent = connected ? 'Connected' : 'Not connected';
+  $('disconnect').hidden = !connected;
+  $('connect').hidden = connected;
+  $('connect-title').textContent = 'Connect ' + a.name;
+  $('key-link').textContent = `Sign in to your ${a.company} API account`;
+  $('key-link').href = a.keys;
+  $('plan-name').textContent = a.plan;
+  $('company').textContent = a.company;
+  $('connect-status').textContent = '';
+  $('key').value = '';
 }
-async function send(e, kind, app) {
-  const status = $(kind + '-status');
-  if (kind === 'follow' && !followUp()) {
-    e.preventDefault();
-    status.textContent = 'Type a follow-up question first.';
-    $('question').focus();
-    return;
-  }
-  const linkFits = e.currentTarget.href.includes('?q=');
+async function problem(r) {
+  let m = '';
+  try { m = (await r.json()).error || ''; } catch {}
+  const name = AIS[ai].name, text = `${m.code || ''} ${m.type || ''} ${m.message || ''}`;
+  if (/insufficient_quota|credit balance|billing/i.test(text)) return `Your ${name} API account is out of credit. Add some on its billing page, then try again.`;
+  if (r.status === 401) return `${name} didn’t accept that key. Check that you copied all of it, or create a new one.`;
+  if (r.status === 429) return `${name} is limiting requests right now. Wait a minute and try again.`;
+  if (r.status >= 500) return `${name} is busy right now. Try again shortly.`;
+  return m.message ? `${name} says: ${m.message}` : `${name} couldn’t answer (error ${r.status}).`;
+}
+const noConnection = 'Couldn’t reach the AI. Check your connection and try again.';
+
+async function connect(e) {
+  e.preventDefault();
+  const id = ai, a = AIS[id], key = $('key').value.trim(), status = $('connect-status');
+  if (!key) { status.textContent = 'Paste your API key first.'; return; }
+  status.textContent = 'Checking the key…';
+  $('connect-button').disabled = true;
   try {
-    await navigator.clipboard.writeText(fullPrompt(kind === 'follow' ? followUp() : ''));
-    status.textContent = linkFits
-      ? `Copied and opening ${app}. If the message box is empty, paste.`
-      : `This is too long to fill in automatically. It’s copied, so paste it into ${app}.`;
-  } catch {
-    status.textContent = 'Couldn’t copy the prompt. Check that this browser allows copying.';
+    const r = await fetch(a.models, { headers: a.headers(key) }); // listing models costs nothing
+    if (id !== ai) return;
+    if (!r.ok) { status.textContent = await problem(r); return; }
+    store.set('key-' + id, key);
+    if (!keyFor(id)) { status.textContent = 'This browser won’t save the key. Turn off private browsing and try again.'; return; }
+    renderAI();
+    if (wanted) ask();
+  } catch { status.textContent = noConnection; } finally { $('connect-button').disabled = false; }
+}
+function ask() {
+  if (!passages().length || running) return;
+  show('study');
+  if (!keyFor(ai)) { wanted = true; $('connect-status').textContent = `Connect ${AIS[ai].name} to get your answer.`; $('key').focus({ preventScroll: true }); $('study').scrollTop = 0; return; }
+  wanted = false;
+  $('scriptures').open = false;
+  chat = [{ role: 'user', text: fullPrompt(), title: passages().map(passageName).join('; ') + ` (${translation.short})` }];
+  answer();
+}
+function followUp(e) {
+  e.preventDefault();
+  const q = $('question').value.trim();
+  if (!q || running) return;
+  if (!keyFor(ai)) { $('chat-status').textContent = `Connect ${AIS[ai].name} at the top first.`; return; }
+  chat.push({ role: 'user', text: q });
+  $('question').value = '';
+  answer();
+}
+async function answer() {
+  const a = AIS[ai], messages = chat.map(m => ({ role: m.role, content: m.text }));
+  const reply = { role: 'assistant', text: '', ai };
+  chat.push(reply);
+  running = new AbortController();
+  const status = $('chat-status');
+  let failed = '', finished = false;
+  renderChat();
+  status.textContent = a.name + ' is studying…';
+  $('chat').lastElementChild.previousElementSibling.scrollIntoView({ block: 'start' });
+  try {
+    const r = await fetch(a.url, {
+      method: 'POST', signal: running.signal,
+      headers: { 'content-type': 'application/json', ...a.headers(keyFor(ai)), ...a.extra },
+      body: JSON.stringify(a.body(messages)),
+    });
+    if (!r.ok) failed = await problem(r);
+    else {
+      const reader = r.body.getReader(), decoder = new TextDecoder();
+      let buffer = '';
+      while (!finished) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true }).replace(/\r/g, '');
+        const events = buffer.split('\n\n');
+        buffer = events.pop();
+        for (const event of events) {
+          const data = event.split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5)).join('');
+          if (!data.trim() || data.trim() === '[DONE]') continue;
+          const got = a.read(JSON.parse(data));
+          if (got?.text) reply.text += got.text;
+          if (got?.stop) reply.note = got.stop === 'cut' ? 'This answer reached its length limit.' : a.name + ' declined to finish this answer.';
+          if (got?.done) finished = true;
+        }
+        drawAnswer($('chat').lastElementChild, reply);
+      }
+      if (!finished) failed = 'The connection dropped before the answer finished.';
+    }
+  } catch (e) {
+    failed = e.name === 'AbortError' ? 'Stopped.' : e instanceof TypeError ? noConnection : `${a.name} says: ${e.message || 'something went wrong.'}`;
   }
+  running = null;
+  if (!reply.text) {
+    // Nothing came back: take the question off the conversation so it can be sent again.
+    if (reply.note) failed = reply.note;
+    chat.pop();
+    const question = chat.pop();
+    if (chat.length) $('question').value = question.text;
+  }
+  status.textContent = failed;
+  store.set('chat', JSON.stringify(chat));
+  renderChat();
+}
+function renderChat() {
+  $('chat').replaceChildren(...chat.map((m, i) => {
+    if (m.role === 'user') return el('p', { className: 'asked' }, i ? m.text : m.title);
+    const n = el('div', { className: 'answer' });
+    drawAnswer(n, m);
+    return n;
+  }));
+  $('stop').hidden = !running;
+  $('follow').hidden = !!running || !chat.length;
+  $('ask').disabled = $('ai').disabled = $('disconnect').disabled = !!running;
+  $('ask').textContent = chat.length ? 'Ask AI again' : 'Ask AI';
+}
+function drawAnswer(n, m) {
+  n.replaceChildren(el('strong', { className: 'who' }, AIS[m.ai].name), ...formatted(m.text), ...(m.note ? [el('p', { className: 'fine' }, m.note)] : []));
+}
+// The simple formatting AIs use: headings, lists, quotes, bold and italic. Always built as text, never as HTML.
+function inline(s) {
+  return s.split(/(\*\*[^*]+\*\*|\*[^*\s][^*]*\*)/).filter(Boolean).map(p =>
+    /^\*\*.+\*\*$/.test(p) ? el('b', {}, p.slice(2, -2)) : /^\*[^*]+\*$/.test(p) ? el('em', {}, p.slice(1, -1)) : p);
+}
+function formatted(text) {
+  const out = [];
+  let list = null, para = null;
+  for (const line of text.split('\n')) {
+    const l = line.trim(), item = l.match(/^(?:[-*•]|(\d+)[.)])\s+(.*)/), head = l.match(/^#{1,6}\s+(.*)/);
+    if (!l) { para = null; continue; }
+    if (/^([-*_]\s*){3,}$/.test(l)) { list = para = null; continue; }
+    if (head) { list = para = null; out.push(el('h3', {}, ...inline(head[1].replace(/\*\*/g, '')))); continue; }
+    if (item) {
+      const tag = item[1] ? 'OL' : 'UL';
+      if (list?.tagName !== tag) { list = el(tag); if (item[1]) list.start = Number(item[1]); out.push(list); }
+      list.append(el('li', {}, ...inline(item[2])));
+      para = null;
+      continue;
+    }
+    if (list && /^\s/.test(line)) { list.lastChild.append(el('br'), ...inline(l)); continue; }
+    list = null;
+    const quote = l.startsWith('>'), tag = quote ? 'BLOCKQUOTE' : 'P', words = inline(quote ? l.replace(/^>\s*/, '') : l);
+    if (para?.tagName === tag) para.append(el('br'), ...words);
+    else { para = el(tag, {}, ...words); out.push(para); }
+  }
+  return out;
 }
 
 /* ---------- search ---------- */
@@ -418,13 +583,16 @@ $('page').addEventListener('keydown', e => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.verse')) { e.preventDefault(); togglePick(e.target); }
 });
 $('prompt').textContent = PROMPT;
-$('question').value = store.get('question') || '';
-$('question').oninput = () => { store.set('question', $('question').value); $('follow-status').textContent = ''; updateLinks(); };
 $('clear').onclick = () => { picks.clear(); savePicks(); markPicks(); };
-for (const kind of ['ask', 'follow']) {
-  $(kind + '-claude').onclick = e => { send(e, kind, 'Claude'); };
-  $(kind + '-chatgpt').onclick = e => { send(e, kind, 'ChatGPT'); };
-}
+$('ai').append(...Object.entries(AIS).map(([id, a]) => el('option', { value: id }, a.name)));
+$('ai').onchange = () => { ai = $('ai').value; store.set('ai', ai); $('chat-status').textContent = ''; renderAI(); };
+$('disconnect').onclick = () => { store.set('key-' + ai, ''); renderAI(); };
+$('connect').onsubmit = connect;
+$('ask').onclick = $('ask-bar').onclick = ask;
+$('follow').onsubmit = followUp;
+$('stop').onclick = () => running?.abort();
+renderAI();
+renderChat();
 $('translation').append(...TRANSLATIONS.map(t => el('option', { value: t.id }, t.short)));
 $('translation').onchange = async e => {
   const ok = await setTranslation(TRANSLATIONS.find(t => t.id === e.target.value));

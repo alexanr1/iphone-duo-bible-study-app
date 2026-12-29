@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://api.anthropic.com https://api.openai.com; base-uri 'none'; form-action 'self'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>The Bible and Study</title>
 <meta name="description" content="Read and search the Bible on iPhone Duo, folded or unfolded, with or without a connection.">
@@ -48,36 +49,50 @@
     <p>New American Standard Bible®, © The Lockman Foundation. All rights reserved.</p>
     <p>Holy Bible, New International Version®, NIV®, © Biblica, Inc.® All rights reserved worldwide.</p>
     <h2>Offline use</h2>
-    <p>Version 6</p>
+    <p>Version 7</p>
     <p id="offline-status" role="status">Checking…</p>
     <p id="install-tip">To install: tap Share in Safari, then Add to Home Screen. Open it from the Home Screen once while you’re online so it can save the Bible text.</p>
   </div>
 </section>
 
 <section id="study" class="panel" aria-label="Study with AI">
-  <div id="study-empty">
-    <h2>Study with Claude or ChatGPT</h2>
-    <p>Tap verses in the Bible to highlight them. They’ll collect here, ready to send with your study prompt.</p>
+  <div class="row ai-row">
+    <label for="ai">Study with</label>
+    <select id="ai"></select>
+    <span id="ai-state"></span>
+    <button id="disconnect" class="link" hidden>Disconnect</button>
   </div>
+  <form id="connect" hidden>
+    <h2 id="connect-title"></h2>
+    <p id="connect-status" role="status"></p>
+    <p>Answers appear right here in the app. You connect once with an API key, and this device remembers it.</p>
+    <ol>
+      <li><a id="key-link" target="_blank" rel="noopener"></a></li>
+      <li>Add a little credit there and set a monthly limit. This is billed separately from a <span id="plan-name"></span> subscription.</li>
+      <li>Create a key, copy it, and paste it here.</li>
+    </ol>
+    <input id="key" type="password" aria-label="API key" placeholder="Paste API key" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <button id="connect-button" class="primary">Connect</button>
+    <p class="fine">The key stays on this device and is sent only to <span id="company"></span>.</p>
+  </form>
+  <p id="study-empty">Tap verses in the Bible to highlight them, then choose Ask AI.</p>
   <div id="study-ready" hidden>
-    <div class="row"><h2>Highlighted scriptures</h2><button id="clear" class="link">Clear all</button></div>
-    <div id="picked"></div>
-    <h2>Prompt</h2>
-    <p id="prompt"></p>
-    <div class="ask">
-      <a id="ask-claude" target="_blank" rel="noopener">Ask Claude</a>
-      <a id="ask-chatgpt" target="_blank" rel="noopener">Ask ChatGPT</a>
-    </div>
-    <p id="ask-status" role="status"></p>
-    <h2><label for="question">Follow-up question</label></h2>
-    <textarea id="question" rows="2"></textarea>
-    <div class="ask follow">
-      <a id="follow-claude" target="_blank" rel="noopener">Follow up in Claude</a>
-      <a id="follow-chatgpt" target="_blank" rel="noopener">Follow up in ChatGPT</a>
-    </div>
-    <p id="follow-status" role="status"></p>
-    <p class="fine">Answers open in Claude or ChatGPT with your own account. A follow-up starts a new chat with the same prompt and scriptures. Everything is copied too, so if the message box is empty, paste it.</p>
+    <details id="scriptures" open>
+      <summary>Highlighted scriptures</summary>
+      <div id="picked"></div>
+      <button id="clear" class="link">Clear all</button>
+      <p id="prompt"></p>
+    </details>
+    <button id="ask" class="primary">Ask AI</button>
   </div>
+  <div id="chat"></div>
+  <p id="chat-status" role="status"></p>
+  <button id="stop" class="wide-button" hidden>Stop</button>
+  <form id="follow" hidden>
+    <label for="question">Follow-up question</label>
+    <textarea id="question" rows="2"></textarea>
+    <button class="primary">Send</button>
+  </form>
 </section>
 
 <section id="search" class="panel" aria-label="Search">
@@ -103,6 +118,7 @@
     <button id="hide-bible" aria-label="Hide Bible">Hide</button>
   </header>
   <article id="page" tabindex="-1"><p>Loading the Bible…</p></article>
+  <button id="ask-bar" class="primary" hidden></button>
 </main>
 <script src="app.js"></script>
 </body>

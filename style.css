@@ -17,7 +17,7 @@ nav button{flex:1;font-weight:600;color:var(--soft)}
 nav button[aria-current=true]{background:var(--red);color:var(--on-red)}
 .panel,main{grid-area:1/1;min-width:0;min-height:0}
 .panel{display:none;overflow-y:auto;overscroll-behavior:contain;background:var(--panel);padding:calc(14px + var(--t)) calc(16px + var(--r)) 24px calc(16px + var(--l))}
-main{display:none;grid-template-rows:auto minmax(0,1fr)}
+main{display:none;grid-template-columns:minmax(0,1fr)}
 [data-view=read] main{display:grid}
 [data-view=books] #books,[data-view=search] #search,[data-view=study] #study{display:block}
 
@@ -62,8 +62,7 @@ mark{background:var(--mark);color:inherit;border-radius:3px}
 
 /* Study pane */
 #badge{display:inline-block;min-width:1.6em;margin-left:6px;padding:0 5px;border-radius:9px;background:var(--pick);color:var(--ink);font-size:.8em}
-#study h2:first-child{margin-top:0}
-#study-empty p{color:var(--soft)}
+#study h2{margin:0 0 6px}
 .row{display:flex;justify-content:space-between;align-items:center}
 .row h2{margin:0}
 .link{color:var(--red);font-weight:600;padding:0 4px}
@@ -72,12 +71,37 @@ mark{background:var(--mark);color:inherit;border-radius:3px}
 .pick .result span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .remove{flex:0 0 44px;font-size:1.4rem;color:var(--soft)}
 #prompt{padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.ai-row{justify-content:flex-start;gap:8px;padding-bottom:10px;margin-bottom:12px;border-bottom:1px solid var(--line)}
+.ai-row label{font-weight:600}
+#ai{font-weight:650}
+#ai-state{flex:1;color:var(--soft);font-size:.9rem}
+.primary{display:block;width:100%;min-height:48px;margin-top:12px;padding:8px 12px;background:var(--red);color:var(--on-red);font-weight:650}
+.primary:disabled{opacity:.55}
+#connect{padding:14px;margin-bottom:16px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+#connect ol{margin:10px 0;padding-left:22px}
+#connect li{margin-bottom:6px}
+#connect a{color:var(--red);font-weight:600}
+#key{width:100%;min-height:46px;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:var(--panel)}
+#connect-status:not(:empty),#chat-status:not(:empty){margin:8px 0;font-weight:600}
+#study-empty{color:var(--soft)}
+#scriptures summary{min-height:44px;display:flex;align-items:center;font-weight:650;cursor:pointer}
+#scriptures summary::after{content:"Show";margin-left:auto;color:var(--red)}
+#scriptures[open] summary::after{content:"Hide"}
+#follow label{display:block;margin:16px 0 6px;font-weight:650}
 textarea{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;resize:vertical}
-.ask{display:flex;gap:8px;margin-top:12px}
-.ask a{flex:1;display:grid;place-items:center;min-height:48px;padding:6px;border-radius:8px;background:var(--red);color:var(--on-red);font-weight:650;text-decoration:none;text-align:center}
+.asked{margin-top:18px;padding:9px 12px;border-radius:8px;background:var(--pick);font-weight:600;scroll-margin-top:8px;overflow-wrap:anywhere}
+.answer{padding-top:12px;font:1.09rem/1.6 ui-serif,Georgia,serif;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text}
+.answer .who{display:block;color:var(--red);font:650 .92rem system-ui,sans-serif}
+.answer>*{margin:0 0 .7em}
+.answer h3{font:650 1.05rem/1.35 system-ui,sans-serif;margin-top:1.1em}
+.answer ul,.answer ol{padding-left:1.4em}
+.answer li{margin-bottom:.35em}
+.answer blockquote{padding-left:14px;border-left:2px solid var(--line);color:var(--soft)}
+main{grid-template-rows:auto minmax(0,1fr) auto}
+#ask-bar{width:auto;margin:6px calc(12px + var(--r)) 6px calc(12px + var(--l))}
+:is(.wide,.split) #ask-bar{margin-bottom:calc(6px + var(--b))}
+.wide #ask-bar,.split #ask-bar{margin-left:12px}
 .wide-button{margin-top:8px}
-#ask-status:not(:empty),#follow-status:not(:empty){margin-top:10px;font-weight:600}
-.ask.follow a{background:var(--bg);color:var(--red);border:1px solid var(--red)}
 .fine{margin-top:8px;color:var(--soft);font-size:.9rem}
 
 /* Cover: same leather, spine and lettering as the Bible-reference site */
