@@ -560,7 +560,9 @@ unfolded.addEventListener('change', () => {
   // Folding shut leaves a narrow screen; turning or resizing a wide one does not.
   else if (innerWidth < 560) setCover(true);
 });
-setCover(true);
+// A Duo that is already open goes straight to the open Bible.
+// Its closed screen is only about 466 points across, even when held sideways.
+setCover(!(unfolded.matches && isDuo() && Math.min(screen.width, screen.height) >= 600));
 
 /* ---------- start ---------- */
 for (const b of document.querySelectorAll('nav button')) b.onclick = () => {
