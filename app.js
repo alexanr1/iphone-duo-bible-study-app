@@ -47,11 +47,13 @@ function show(view) {
 // The Duo's screens are about 1.4 times as tall as they are wide; other phones are 1.75 or more.
 const isDuo = () => navigator.maxTouchPoints > 0 &&
   Math.max(screen.width, screen.height) / Math.min(screen.width, screen.height) < 1.6;
+// Asking the style engine is reliable while the phone is folding; innerWidth can lag behind.
+const fits = q => matchMedia(q).matches;
 let layout = '';
 function setLayout() {
-  const choice = store.get('layout') || 'auto', duo = isDuo();
-  const narrow = innerWidth < 560 || (!duo && innerWidth < 720 && innerHeight > innerWidth);
-  layout = !narrow ? 'wide' : choice === 'auto' ? (duo ? 'single' : 'split') : choice;
+  const duo = isDuo();
+  const narrow = fits('(max-width:559.9px)') || (!duo && fits('(max-width:719.9px) and (orientation:portrait)'));
+  layout = !narrow ? 'wide' : store.get('layout') === 'single' ? 'single' : 'split';
   for (const l of ['wide', 'split', 'single']) document.body.classList.toggle(l, l === layout);
   document.body.classList.toggle('duo', duo);
   markNav();
@@ -61,7 +63,11 @@ function markNav() {
   for (const b of document.querySelectorAll('nav button'))
     b.setAttribute('aria-current', b.dataset.go === (layout === 'single' ? view : panel));
 }
-addEventListener('resize', setLayout);
+// Folding, unfolding or coming back to the app can each miss a resize event, so listen for all of them.
+for (const e of ['resize', 'orientationchange', 'pageshow']) addEventListener(e, setLayout);
+document.addEventListener('visibilitychange', setLayout);
+for (const q of ['(max-width:559.9px)', '(max-width:719.9px)', '(orientation:portrait)']) matchMedia(q).addEventListener('change', setLayout);
+new ResizeObserver(setLayout).observe(document.documentElement);
 
 /* ---------- reading ---------- */
 const hashFor = p => `#/${bible.names[p.b].replace(/ /g, '-')}/${p.c + 1}${p.v ? '/' + p.v : ''}`;
@@ -224,7 +230,7 @@ function markPicks() {
 // Each service is called straight from this page with the reader's own key.
 const AIS = {
   claude: {
-    name: 'Claude', company: 'Anthropic', plan: 'Claude', keys: 'https://platform.claude.com/settings/keys',
+    name: 'Claude', router: 'anthropic/claude-opus-5.6', company: 'Anthropic', keys: 'https://platform.claude.com/settings/keys',
     headers: key => ({ 'x-api-key': key, 'anthropic-version': '2026-10-21', 'anthropic-dangerous-direct-browser-access': 'true' }),
     models: 'https://api.anthropic.com/v1/models',
     url: 'https://api.anthropic.com/v1/messages',
@@ -238,7 +244,7 @@ const AIS = {
     },
   },
   chatgpt: {
-    name: 'ChatGPT', company: 'OpenAI', plan: 'ChatGPT', keys: 'https://platform.openai.com/api-keys',
+    name: 'ChatGPT', router: 'openai/gpt-6.2-sol', company: 'OpenAI', keys: 'https://platform.openai.com/api-keys',
     headers: key => ({ authorization: 'Bearer ' + key }),
     models: 'https://api.openai.com/v1/models',
     url: 'https://api.openai.com/v1/responses',
@@ -252,30 +258,81 @@ const AIS = {
     },
   },
 };
+// One sign-in for both, through OpenRouter: https://openrouter.ai/docs/guides/overview/auth/oauth
+const ROUTER = {
+  headers: key => ({ authorization: 'Bearer ' + key }),
+  url: 'https://openrouter.ai/api/v1/chat/completions',
+  body: messages => ({ model: AIS[ai].router, max_tokens: 16000, stream: true, reasoning: { effort: 'medium' }, messages }),
+  read(e) {
+    if (e.error) throw Error(e.error.message);
+    const c = e.choices?.[0];
+    return { text: c?.delta?.content, stop: { content_filter: 'refused', length: 'cut' }[c?.finish_reason] };
+  },
+};
 let ai = AIS[store.get('ai')] ? store.get('ai') : 'claude';
 const keyFor = id => store.get('key-' + id) || '';
+// The reader's own key for this AI wins; otherwise the shared sign-in is used.
+const connection = () => keyFor(ai) ? { ...AIS[ai], key: keyFor(ai), slot: ai }
+  : keyFor('openrouter') ? { ...ROUTER, name: AIS[ai].name, key: keyFor('openrouter'), slot: 'openrouter' } : null;
 let chat = []; // { role, text, ai?, note? }: the first entry is the prompt with its scriptures
 try { chat = JSON.parse(store.get('chat')) || []; } catch {}
 let running = null, wanted = false; // wanted: Ask AI was tapped before connecting
 
 function renderAI() {
-  const a = AIS[ai], connected = !!keyFor(ai);
+  const a = AIS[ai], c = connection();
   $('ai').value = ai;
-  $('ai-state').textContent = connected ? 'Connected' : 'Not connected';
-  $('disconnect').hidden = !connected;
-  $('connect').hidden = connected;
-  $('connect-title').textContent = 'Connect ' + a.name;
-  $('key-link').textContent = `Sign in to your ${a.company} API account`;
+  $('ai-state').textContent = !c ? 'Not connected' : c.slot === 'openrouter' ? '' : 'Connected';
+  $('disconnect').hidden = !c;
+  $('credit').hidden = c?.slot !== 'openrouter';
+  $('connect').hidden = !!c;
+  $('key-link').textContent = a.company + ' API account';
   $('key-link').href = a.keys;
-  $('plan-name').textContent = a.plan;
   $('company').textContent = a.company;
   $('connect-status').textContent = '';
   $('key').value = '';
+}
+const base64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const random = () => base64url(crypto.getRandomValues(new Uint8Array(32)));
+async function signIn() {
+  const verifier = random(), state = random();
+  // Kept until we come back; the code that comes back is useless without it.
+  store.set('sign-in', JSON.stringify({ verifier, state, wanted }));
+  if (!store.get('sign-in')) { $('connect-status').textContent = 'This browser won’t save your sign-in. Turn off private browsing and try again.'; return; }
+  const challenge = base64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
+  location.assign('https://openrouter.ai/auth?' + new URLSearchParams({
+    callback_url: location.origin + location.pathname, code_challenge: challenge, code_challenge_method: 'S256',
+    state, key_label: 'The Bible and Study', limit: '10' }));
+}
+async function finishSignIn() {
+  if (!returned) return;
+  const { code, state } = returned;
+  returned = null;
+  let saved = null;
+  try { saved = JSON.parse(store.get('sign-in')); } catch {}
+  store.set('sign-in', '');
+  const status = $('connect-status');
+  if (!code) { status.textContent = 'Sign-in was cancelled.'; return; }
+  if (!saved || saved.state !== state) { status.textContent = 'That sign-in didn’t match this device. Tap Sign in to try again.'; return; }
+  status.textContent = 'Finishing sign-in…';
+  try {
+    const r = await fetch('https://openrouter.ai/api/v1/auth/keys', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code, code_verifier: saved.verifier, code_challenge_method: 'S256' }),
+    });
+    const key = r.ok && (await r.json()).key;
+    if (!key) { status.textContent = 'Sign-in didn’t finish. Tap Sign in to try again.'; return; }
+    store.set('key-openrouter', key);
+    renderAI();
+    if (saved.wanted) ask();
+  } catch { status.textContent = noConnection; }
 }
 async function problem(r) {
   let m = '';
   try { m = (await r.json()).error || ''; } catch {}
   const name = AIS[ai].name, text = `${m.code || ''} ${m.type || ''} ${m.message || ''}`;
+  if (r.status === 402) return 'Your OpenRouter account needs credit. Tap Add credit above, then ask again.';
+  if (connection()?.slot === 'openrouter' && r.status === 401) return 'Your sign-in has ended. Tap Disconnect, then sign in again.';
+  if (connection()?.slot === 'openrouter' && r.status === 403 && /limit|budget/i.test(text)) return 'You’ve reached the spending limit you set on OpenRouter. Raise it there to keep going.';
   if (/insufficient_quota|credit balance|billing/i.test(text)) return `Your ${name} API account is out of credit. Add some on its billing page, then try again.`;
   if (r.status === 401) return `${name} didn’t accept that key. Check that you copied all of it, or create a new one.`;
   if (r.status === 429) return `${name} is limiting requests right now. Wait a minute and try again.`;
@@ -303,7 +360,7 @@ async function connect(e) {
 function ask() {
   if (!passages().length || running) return;
   show('study');
-  if (!keyFor(ai)) { wanted = true; $('connect-status').textContent = `Connect ${AIS[ai].name} to get your answer.`; $('key').focus({ preventScroll: true }); $('study').scrollTop = 0; return; }
+  if (!connection()) { wanted = true; $('connect-status').textContent = `Sign in to get your answer from ${AIS[ai].name}.`; $('study').scrollTop = 0; return; }
   wanted = false;
   $('scriptures').open = false;
   chat = [{ role: 'user', text: fullPrompt(), title: passages().map(passageName).join('; ') + ` (${translation.short})` }];
@@ -313,13 +370,13 @@ function followUp(e) {
   e.preventDefault();
   const q = $('question').value.trim();
   if (!q || running) return;
-  if (!keyFor(ai)) { $('chat-status').textContent = `Connect ${AIS[ai].name} at the top first.`; return; }
+  if (!connection()) { $('chat-status').textContent = 'Sign in at the top first.'; return; }
   chat.push({ role: 'user', text: q });
   $('question').value = '';
   answer();
 }
 async function answer() {
-  const a = AIS[ai], messages = chat.map(m => ({ role: m.role, content: m.text }));
+  const a = connection(), messages = chat.map(m => ({ role: m.role, content: m.text }));
   const reply = { role: 'assistant', text: '', ai };
   chat.push(reply);
   running = new AbortController();
@@ -331,7 +388,7 @@ async function answer() {
   try {
     const r = await fetch(a.url, {
       method: 'POST', signal: running.signal,
-      headers: { 'content-type': 'application/json', ...a.headers(keyFor(ai)), ...a.extra },
+      headers: { 'content-type': 'application/json', ...a.headers(a.key), ...a.extra },
       body: JSON.stringify(a.body(messages)),
     });
     if (!r.ok) failed = await problem(r);
@@ -346,7 +403,8 @@ async function answer() {
         buffer = events.pop();
         for (const event of events) {
           const data = event.split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5)).join('');
-          if (!data.trim() || data.trim() === '[DONE]') continue;
+          if (data.trim() === '[DONE]') finished = true;
+          if (!data.trim() || finished) continue;
           const got = a.read(JSON.parse(data));
           if (got?.text) reply.text += got.text;
           if (got?.stop) reply.note = got.stop === 'cut' ? 'This answer reached its length limit.' : a.name + ' declined to finish this answer.';
@@ -558,11 +616,19 @@ const unfolded = matchMedia('(min-width:560px) and (min-height:431px)');
 unfolded.addEventListener('change', () => {
   if (unfolded.matches) setCover(false);
   // Folding shut leaves a narrow screen; turning or resizing a wide one does not.
-  else if (innerWidth < 560) setCover(true);
+  else if (fits('(max-width:559.9px)')) setCover(true);
 });
-// A Duo that is already open goes straight to the open Bible.
-// Its closed screen is only about 466 points across, even when held sideways.
-setCover(!(unfolded.matches && isDuo() && Math.min(screen.width, screen.height) >= 600));
+// A Duo that is already open goes straight to the open Bible, and so does coming back from signing in.
+// Its closed screen is at most 678 points across, even held sideways.
+let returned = null;
+{
+  const p = new URLSearchParams(location.search);
+  if (store.get('sign-in') && (p.has('code') || p.has('error'))) returned = { code: p.get('code'), state: p.get('state') };
+  if (location.search) history.replaceState(null, '', location.pathname + location.hash);
+}
+const openDuo = isDuo() && unfolded.matches && (fits('(min-width:720px)') || Math.min(screen.width, screen.height) >= 600);
+setCover(!openDuo && !returned);
+if (returned) show('study');
 
 /* ---------- start ---------- */
 for (const b of document.querySelectorAll('nav button')) b.onclick = () => {
@@ -588,8 +654,9 @@ $('prompt').textContent = PROMPT;
 $('clear').onclick = () => { picks.clear(); savePicks(); markPicks(); };
 $('ai').append(...Object.entries(AIS).map(([id, a]) => el('option', { value: id }, a.name)));
 $('ai').onchange = () => { ai = $('ai').value; store.set('ai', ai); $('chat-status').textContent = ''; renderAI(); };
-$('disconnect').onclick = () => { store.set('key-' + ai, ''); renderAI(); };
-$('connect').onsubmit = connect;
+$('disconnect').onclick = () => { store.set('key-' + connection().slot, ''); renderAI(); };
+$('sign-in').onclick = signIn;
+$('key-form').onsubmit = connect;
 $('ask').onclick = $('ask-bar').onclick = ask;
 $('follow').onsubmit = followUp;
 $('stop').onclick = () => running?.abort();
@@ -619,9 +686,10 @@ async function start() {
   $('q').value = store.get('query') || '';
   runSearch();
   offline();
+  finishSignIn();
 }
 $('hide-bible').onclick = () => document.body.classList.add('no-bible');
-$('layout').value = store.get('layout') || 'auto';
+$('layout').value = store.get('layout') === 'single' ? 'single' : 'split';
 $('layout').onchange = () => { store.set('layout', $('layout').value); setLayout(); };
 setSize(size);
 setLayout();

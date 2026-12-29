@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://api.anthropic.com https://api.openai.com; base-uri 'none'; form-action 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://api.anthropic.com https://api.openai.com https://openrouter.ai; base-uri 'none'; form-action 'self'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>The Bible and Study</title>
 <meta name="description" content="Read and search the Bible on iPhone Duo, folded or unfolded, with or without a connection.">
@@ -40,7 +40,6 @@
   <div class="offline">
     <h2><label for="layout">Layout on a narrow screen</label></h2>
     <select id="layout">
-      <option value="auto">Automatic</option>
       <option value="split">Study on top, Bible below</option>
       <option value="single">One at a time</option>
     </select>
@@ -49,7 +48,7 @@
     <p>New American Standard Bible®, © The Lockman Foundation. All rights reserved.</p>
     <p>Holy Bible, New International Version®, NIV®, © Biblica, Inc.® All rights reserved worldwide.</p>
     <h2>Offline use</h2>
-    <p>Version 8</p>
+    <p>Version 9</p>
     <p id="offline-status" role="status">Checking…</p>
     <p id="install-tip">To install: tap Share in Safari, then Add to Home Screen. Open it from the Home Screen once while you’re online so it can save the Bible text.</p>
   </div>
@@ -60,21 +59,25 @@
     <label for="ai">Study with</label>
     <select id="ai"></select>
     <span id="ai-state"></span>
+    <a id="credit" href="https://openrouter.ai/settings/credits" target="_blank" rel="noopener" hidden>Add credit</a>
     <button id="disconnect" class="link" hidden>Disconnect</button>
   </div>
-  <form id="connect" hidden>
-    <h2 id="connect-title"></h2>
+  <div id="connect" hidden>
+    <h2>Sign in to use AI</h2>
     <p id="connect-status" role="status"></p>
-    <p>Answers appear right here in the app. You connect once with an API key, and this device remembers it.</p>
-    <ol>
-      <li><a id="key-link" target="_blank" rel="noopener"></a></li>
-      <li>Add a little credit there and set a monthly limit. This is billed separately from a <span id="plan-name"></span> subscription.</li>
-      <li>Create a key, copy it, and paste it here.</li>
-    </ol>
-    <input id="key" type="password" aria-label="API key" placeholder="Paste API key" autocomplete="off" autocapitalize="off" spellcheck="false">
-    <button id="connect-button" class="primary">Connect</button>
-    <p class="fine">The key stays on this device and is sent only to <span id="company"></span>.</p>
-  </form>
+    <p>One sign-in works for both Claude and ChatGPT. Approve the app and you come straight back here.</p>
+    <button id="sign-in" class="primary">Sign in</button>
+    <p class="fine">Sign-in is through OpenRouter, a separate prepaid account. It suggests a $10 spending limit, which you can change. It can’t use a Claude or ChatGPT subscription.</p>
+    <details>
+      <summary>Use my own <span id="company"></span> API key</summary>
+      <form id="key-form">
+        <p>Create a key in your <a id="key-link" target="_blank" rel="noopener"></a>, then paste it here.</p>
+        <input id="key" type="password" aria-label="API key" placeholder="Paste API key" autocomplete="off" autocapitalize="off" spellcheck="false">
+        <button id="connect-button" class="wide-button">Connect with key</button>
+      </form>
+    </details>
+    <p class="fine">Your connection is saved only on this device.</p>
+  </div>
   <p id="study-empty">Tap verses in the Bible to highlight them, then choose Ask AI.</p>
   <div id="study-ready" hidden>
     <details id="scriptures" open>
