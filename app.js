@@ -82,13 +82,14 @@ navigator.devicePosture?.addEventListener('change', setLayout);
 new ResizeObserver(setLayout).observe(document.documentElement);
 
 /* ---------- reading ---------- */
-const hashFor = p => `#/${bible.names[p.b].replace(/ /g, '-')}/${p.c + 1}${p.v ? '/' + p.v : ''}`;
+const hashFor = p => `#/${bible.names[p.b].replace(/ /g, '-')}/${p.c + 1}${p.v ? '/' + p.v + (p.to > p.v ? '-' + p.to : '') : ''}`;
 function fromHash(hash) {
   const [, name, c, v] = decodeURIComponent(hash).split('/');
   const b = bible.names.findIndex(n => n.replace(/ /g, '-') === name);
   const ch = Number(c) - 1;
   if (b < 0 || !bible.books[b][ch]) return null;
-  return { b, c: ch, v: bible.books[b][ch][v - 1] ? Number(v) : null };
+  const [from, to] = (v || '').split('-').map(Number);
+  return bible.books[b][ch][from - 1] ? { b, c: ch, v: from, to: to || from } : { b, c: ch, v: null };
 }
 function go(p) {
   const h = hashFor(p);
@@ -106,7 +107,7 @@ function step(p, d) {
 const label = p => `${bible.names[p.b]} ${p.c + 1}`;
 
 function verseElement(v, t) {
-  const n = el('p', { className: 'verse' + (place.v === v ? ' target' : ''), tabIndex: 0 }, el('sup', {}, String(v)), ...rich(t));
+  const n = el('p', { className: 'verse' + (place.v && v >= place.v && v <= (place.to || place.v) ? ' target' : ''), tabIndex: 0 }, el('sup', {}, String(v)), ...rich(t));
   n.dataset.v = v;
   n.setAttribute('role', 'button');
   n.setAttribute('aria-pressed', picks.has(pickKey(place.b, place.c, v)));
@@ -236,6 +237,7 @@ function renderStudy() {
   $('study-empty').hidden = list.length > 0;
   $('study-ready').hidden = !list.length;
   const count = list.reduce((n, p) => n + p.verses.length, 0);
+  $('question').placeholder = 'Ask about ' + (count ? passageNames() : 'a scripture');
   $('badge').hidden = !count;
   $('badge').textContent = count;
   $('ask-bar').disabled = !count || !!running;
@@ -315,7 +317,7 @@ let ai = AIS[store.get('ai')] ? store.get('ai') : 'gemma';
 const connection = () => store.get(AIS[ai].slot);
 let chat = []; // { role, text, ai, note? }: the first entry is the prompt with its scriptures
 try { chat = JSON.parse(store.get('chat')) || []; } catch {}
-let running = null, wanted = false; // wanted: Ask AI was tapped before connecting
+let running = null, wanted = false; // wanted: Ask AI (true) or a typed question ('question') is waiting for a connection
 
 function renderAI() {
   const a = AIS[ai], connected = !!connection(), free = ai === 'gemma';
@@ -369,7 +371,7 @@ async function finishSignIn() {
     store.set('key-openrouter', key);
     store.set('ai', ai = 'gemma');
     renderAI();
-    if (saved.wanted) ask();
+    resume(saved.wanted);
   } catch { status.textContent = noConnection; }
 }
 async function problem(r, id = ai) {
@@ -403,39 +405,60 @@ async function connect(e) {
     store.set(a.slot, key);
     if (!store.get(a.slot)) { status.textContent = 'This browser won’t save the key. Turn off private browsing and try again.'; return; }
     renderAI();
-    if (wanted) ask();
+    resume(wanted);
   } catch { if (id === ai) status.textContent = noConnection; } finally { $('connect-button').disabled = false; }
 }
+function resume(what) {
+  if (what === 'question') $('follow').requestSubmit();
+  else if (what) ask();
+}
+function needConnection(what) {
+  wanted = what;
+  $('connect-status').textContent = ai === 'gemma' ? 'Sign in to get your answer.' : 'Add your key to get your answer.';
+  $('study-scroll').scrollTop = 0;
+}
+const passageNames = () => passages().map(passageName).join('; ') + ` (${translation.short})`;
 function ask() {
   if (!passages().length || running) return;
   show('study');
-  if (!connection()) { wanted = true; $('connect-status').textContent = ai === 'gemma' ? 'Sign in to get your answer.' : 'Add your key to get your answer.'; $('study').scrollTop = 0; return; }
+  if (!connection()) return needConnection(true);
   wanted = false;
   $('scriptures').open = false;
-  chat = [{ role: 'user', text: scriptureText(), title: passages().map(passageName).join('; ') + ` (${translation.short})` }];
+  const scripture = scriptureText();
+  chat = [{ role: 'user', text: scripture, title: passageNames(), scripture }];
   answer();
 }
-function followUp(e) {
+// A typed question: q is what the reader typed. Highlighted verses go with it unless the conversation already has them.
+function askQuestion(e) {
   e.preventDefault();
   const q = $('question').value.trim();
-  if (!q || running) return;
+  if (!q || running || !bible) return;
   if (MANS_WRITING.test(q)) {
     chat.push({ role: 'user', text: q, kept: true }, { role: 'assistant', text: BIBLE_ALONE_REPLY, kept: true });
-    $('question').value = $('chat-status').textContent = '';
+    setQuestion('');
+    $('chat-status').textContent = '';
     store.set('chat', JSON.stringify(chat));
     renderChat();
+    $('chat').lastElementChild.previousElementSibling.scrollIntoView({ block: 'start' });
     return;
   }
-  if (!connection()) { $('chat-status').textContent = `Connect ${AIS[ai].name} at the top first.`; return; }
-  chat.push({ role: 'user', text: q });
-  $('question').value = '';
+  if (!connection()) return needConnection('question');
+  wanted = false;
+  const scripture = scriptureText();
+  if (scripture && !chat.some(m => m.scripture === scripture))
+    chat.push({ role: 'user', text: scripture + '\n\n' + q, title: `${passageNames()}: ${q}`, scripture, q });
+  else chat.push({ role: 'user', text: q, q });
+  setQuestion('');
+  $('scriptures').open = false;
   answer();
 }
+// Kept while typing, so signing in or reloading doesn't lose it.
+function setQuestion(q) { $('question').value = q; store.set('question', q); }
 async function answer() {
   const a = AIS[ai];
   // "kept" entries were answered here and are not sent. Conversations saved by older versions already start with the prompt.
   const messages = chat.filter(m => !m.kept).map((m, i) => ({ role: m.role, content: m.role === 'assistant' || m.text.startsWith(PROMPT) ? m.text
-    : [PROMPT, ...(i ? [RULE] : []), m.text].join('\n\n') }));
+    : [PROMPT, ...(i || m.q ? [RULE] : []), m.text].join('\n\n') }));
   const reply = { role: 'assistant', text: '', ai };
   chat.push(reply);
   running = new AbortController();
@@ -483,21 +506,22 @@ async function answer() {
     if (reply.note) failed = reply.note;
     chat.pop();
     const question = chat.pop();
-    if (chat.length) $('question').value = question.text;
+    if (question.q && !$('question').value) setQuestion(question.q);
   }
   status.textContent = failed;
   store.set('chat', JSON.stringify(chat));
   renderChat();
 }
 function renderChat() {
-  $('chat').replaceChildren(...chat.map((m, i) => {
-    if (m.role === 'user') return el('p', { className: 'asked' }, i ? m.text : m.title);
+  $('chat').replaceChildren(...chat.map(m => {
+    if (m.role === 'user') return el('p', { className: 'asked' }, ...linked(m.title || m.text));
     const n = el('div', { className: 'answer' });
     drawAnswer(n, m);
     return n;
   }));
   $('stop').hidden = !running;
-  $('follow').hidden = !!running || !chat.length;
+  $('send').hidden = !!running;
+  $('new-chat').hidden = !!running || !chat.length;
   $('ask').disabled = $('ai').disabled = $('disconnect').disabled = !!running;
   $('ask-bar').disabled = !!running || !bible || !passages().length;
   $('ask').textContent = chat.length ? 'Ask AI again' : 'Ask AI';
@@ -507,8 +531,59 @@ function drawAnswer(n, m) {
 }
 // The simple formatting AIs use: headings, lists, quotes, bold and italic. Always built as text, never as HTML.
 function inline(s) {
-  return s.split(/(\*\*[^*]+\*\*|\*[^*\s][^*]*\*)/).filter(Boolean).map(p =>
-    /^\*\*.+\*\*$/.test(p) ? el('b', {}, p.slice(2, -2)) : /^\*[^*]+\*$/.test(p) ? el('em', {}, p.slice(1, -1)) : p);
+  return s.split(/(\*\*[^*]+\*\*|\*[^*\s][^*]*\*)/).filter(Boolean).flatMap(p =>
+    /^\*\*.+\*\*$/.test(p) ? el('b', {}, ...linked(p.slice(2, -2))) : /^\*[^*]+\*$/.test(p) ? el('em', {}, ...linked(p.slice(1, -1))) : linked(p));
+}
+// Turns references such as John 3:16, 1 Cor. 13:4-7 or Jude 3 into links that move the Bible there.
+// After one, "; 4:2" means the same book and ", 18" the same chapter.
+const REFERENCE = /(?<![\p{L}\p{N}])((?:(?:[1-3]|I{1,3}|First|Second|Third)\s*)?(?:Song of (?:Solomon|Songs)|\p{L}{2,14}))\.?\s+(?:(\d{1,3})\s?:\s?)?(\d{1,3})(?:\s?[-–—]\s?(?:(\d{1,3}):)?(\d{1,3}))?(?![\d:])/giu;
+const MORE = /^([;,]\s*(?:and\s+)?)(?:(\d{1,3}):)?(\d{1,3})(?:\s?[-–—]\s?(?:(\d{1,3}):)?(\d{1,3}))?(?![\d:])(?=\s*(?:[.,;)\]]|$))/;
+const ORDINALS = { i: 1, ii: 2, iii: 3, first: 1, second: 2, third: 3 };
+function findBook(name) {
+  const key = squash(name.replace(/^(i{1,3}|first|second|third)\s+/i, (_, n) => ORDINALS[n.toLowerCase()] + ' '));
+  const names = bible.names.map(squash);
+  if (key === 'psalm') return 18;
+  if (key === 'songofsongs') return 21;
+  const b = names.indexOf(key);
+  if (b >= 0) return b;
+  return ALIASES[key] ?? (key.length > 2 ? names.findIndex(n => n.startsWith(key)) : -1);
+}
+function linked(text) {
+  if (!bible) return [text];
+  const out = [];
+  let at = 0;
+  const link = (words, b, c, v, toChapter, to) => {
+    const verses = bible.books[b]?.[c - 1];
+    if (!verses?.[v - 1]) return false;
+    // A passage that runs into another chapter opens at its start and is marked to the end of that chapter.
+    const last = toChapter && Number(toChapter) !== c ? verses.length : Math.min(Number(to) || v, verses.length);
+    const p = { b, c: c - 1, v, to: last };
+    out.push(el('a', { className: 'ref', href: hashFor(p), onclick: e => { e.preventDefault(); go(p); } }, words));
+    return true;
+  };
+  REFERENCE.lastIndex = 0;
+  for (let m; (m = REFERENCE.exec(text));) {
+    // If this turns out not to be a reference, look again from the next word: 'Also 1 Cor. 13:4'.
+    const end = REFERENCE.lastIndex;
+    REFERENCE.lastIndex = m.index + m[1].match(/^\S+/)[0].length;
+    const b = findBook(m[1]), single = bible.books[b]?.length === 1;
+    if (b < 0 || (!m[2] && !single)) continue;
+    let c = Number(m[2] || 1);
+    out.push(text.slice(at, m.index));
+    at = m.index;
+    if (!link(m[0], b, c, Number(m[3]), m[4], m[5])) continue;
+    at += m[0].length;
+    for (let n; (n = text.slice(at).match(MORE));) {
+      const chapter = Number(n[2] || c), size = out.length;
+      out.push(n[1]);
+      if (!link(n[0].slice(n[1].length), b, chapter, Number(n[3]), n[4], n[5])) { out.length = size; break; }
+      c = Number(n[4] || chapter);
+      at += n[0].length;
+    }
+    REFERENCE.lastIndex = Math.max(end, at);
+  }
+  out.push(text.slice(at));
+  return out.filter(x => x !== '');
 }
 function formatted(text) {
   const out = [];
@@ -740,7 +815,11 @@ $('disconnect').onclick = () => { store.set(AIS[ai].slot, ''); renderAI(); };
 $('key-form').onsubmit = connect;
 $('sign-in').onclick = signIn;
 $('ask').onclick = $('ask-bar').onclick = ask;
-$('follow').onsubmit = followUp;
+$('follow').onsubmit = askQuestion;
+$('question').value = store.get('question') || '';
+$('question').oninput = () => store.set('question', $('question').value);
+$('question').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); $('follow').requestSubmit(); } };
+$('new-chat').onclick = () => { chat = []; store.set('chat', '[]'); $('chat-status').textContent = ''; renderChat(); };
 $('stop').onclick = () => running?.abort();
 renderAI();
 renderChat();
@@ -765,6 +844,7 @@ async function start() {
   place = fromHash(location.hash) || fromHash(store.get('place') || '') || place;
   renderPage();
   renderStudy();
+  renderChat();
   $('q').value = store.get('query') || '';
   runSearch();
   offline();

@@ -19,7 +19,8 @@ nav button[aria-current=true]{background:var(--red);color:var(--on-red)}
 .panel{display:none;overflow-y:auto;overscroll-behavior:contain;background:var(--panel);padding:calc(14px + var(--t)) calc(16px + var(--r)) 24px calc(16px + var(--l))}
 main{display:none;grid-template-columns:minmax(0,1fr)}
 [data-view=read] main{display:grid}
-[data-view=search] #search,[data-view=study] #study{display:block}
+[data-view=search] #search{display:block}
+[data-view=study] #study{display:flex}
 
 main header{display:flex;align-items:center;gap:4px;padding:calc(4px + var(--t)) calc(10px + var(--r)) 4px calc(10px + var(--l));border-bottom:1px solid var(--line)}
 #place{flex:1;min-width:0;text-align:left;font-weight:650;padding:0 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -87,7 +88,6 @@ mark{background:var(--mark);color:inherit;border-radius:3px}
 #scriptures summary{min-height:44px;display:flex;align-items:center;font-weight:650;cursor:pointer}
 #scriptures summary::after{content:"Show";margin-left:auto;color:var(--red)}
 #scriptures[open] summary::after{content:"Hide"}
-#follow label{display:block;margin:16px 0 6px;font-weight:650}
 textarea{width:100%;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 12px;resize:vertical}
 .asked{margin-top:18px;padding:9px 12px;border-radius:8px;background:var(--pick);font-weight:600;scroll-margin-top:8px;overflow-wrap:anywhere}
 .answer{padding-top:12px;font:1.09rem/1.6 ui-serif,Georgia,serif;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text}
@@ -205,7 +205,8 @@ body.covered{background:#41251a}
 /* Both of those keep a study pane and the Bible on screen together */
 :is(.wide,.split) nav button[aria-current=true]{background:none;color:var(--red);border-radius:0;box-shadow:inset 0 -3px var(--red)}
 :is(.wide,.split) .panel{display:none}
-:is(.wide,.split)[data-panel=search] #search,:is(.wide,.split)[data-panel=study] #study{display:block}
+:is(.wide,.split)[data-panel=search] #search{display:block}
+:is(.wide,.split)[data-panel=study] #study{display:flex}
 .wide nav :is([data-go=read],[data-go=books]),.split:not(.no-bible) nav :is([data-go=read],[data-go=books]){display:none}
 body:not(.split) #hide-bible{display:none}
 #hide-bible{min-width:40px;padding:0 6px;font-weight:600;color:var(--red)}
@@ -259,3 +260,17 @@ main{position:relative;overflow:hidden}
 .books .chapters button{text-align:center;padding:0;border:1px solid var(--line);border-radius:8px}
 .books .chapters button[aria-current=true]{border-color:var(--red);color:var(--on-red)}
 @media(prefers-reduced-motion:reduce){#books,.picking #books,#scrim,#place::after{transition:none}}
+
+/* The Ask box stays at the bottom of the study pane while everything above it scrolls */
+body #study{flex-direction:column;padding:0;overflow:hidden}
+#study-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:calc(14px + var(--t)) calc(16px + var(--r)) 16px calc(16px + var(--l))}
+:is(.wide,.split) #study-scroll{padding-top:14px}
+.wide #study-scroll{padding-right:20px}
+#follow{display:flex;align-items:flex-end;gap:8px;padding:8px calc(16px + var(--r)) 10px calc(16px + var(--l));border-top:1px solid var(--line);background:var(--panel)}
+.wide #follow{padding-right:20px;padding-bottom:calc(10px + var(--b))}
+.split.no-bible #follow{padding-bottom:calc(10px + var(--b))}
+#question{flex:1;min-width:0;min-height:46px;max-height:7.5em;resize:none;field-sizing:content}
+#question::placeholder{color:var(--soft);white-space:nowrap}
+#follow .primary{flex:none;width:auto;min-height:46px;margin:0;padding:0 18px}
+#new-chat{margin-top:4px}
+.ref{border-radius:3px;color:var(--red);text-decoration:underline;text-underline-offset:.18em;text-decoration-thickness:1px}

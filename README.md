@@ -10,7 +10,7 @@ Open it: https://alexanr1.github.io/iphone-duo-bible-study-app/
 - **Other phones:** study on top and the Bible below, or one at a time. Change it at the bottom of Books.
 - **Unfolded:** two equal pages that meet at the crease, with books, search or study on the left and the text on the right.
 - **Search:** words match from their start, so `love` also finds `loved`. Use quotes for an exact phrase. Typing `John 3:16` offers a jump to that verse.
-- **Study:** choose Google's free Gemma (sign in once through OpenRouter), or Claude or ChatGPT with your own API key. Tap verses to highlight them, then Ask AI. Answers and follow-ups stay in the app. Sign-ins and keys are kept only in that visitor's browser storage, never in this repository.
+- **Study:** choose Google's free Gemma (sign in once through OpenRouter), or Claude or ChatGPT with your own API key. Tap verses to highlight them, then Ask AI. Type any other question in the box at the bottom. Scripture references in answers open in the Bible beside them. Sign-ins and keys are kept only in that visitor's browser storage, never in this repository.
 - **Offline:** in Safari, tap Share, then Add to Home Screen. Open it from there once while online.
 
 ## Changing it

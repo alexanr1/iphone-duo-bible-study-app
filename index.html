@@ -32,6 +32,7 @@
 </nav>
 
 <section id="study" class="panel" aria-label="Study with AI">
+<div id="study-scroll">
   <div class="row ai-row">
     <label for="ai">Study with</label>
     <select id="ai"></select>
@@ -57,7 +58,7 @@
       <p class="fine">API use is billed separately from a subscription, usually a few cents a question. The key is saved only in this browser, on this device, and sent only to <span id="company"></span>. Don’t save one on a shared device.</p>
     </form>
   </div>
-  <p id="study-empty">Tap verses in the Bible to highlight them. Nothing is sent until you tap Ask AI above the Bible text.</p>
+  <p id="study-empty">Tap verses in the Bible to highlight them, then tap Ask AI above the Bible text. Or type a question below.</p>
   <div id="study-ready" hidden>
     <details id="scriptures" open>
       <summary>Highlighted scriptures</summary>
@@ -68,12 +69,13 @@
   </div>
   <div id="chat"></div>
   <p id="chat-status" role="status"></p>
-  <button id="stop" class="wide-button" hidden>Stop</button>
-  <form id="follow" hidden>
-    <label for="question">Follow-up question</label>
-    <textarea id="question" rows="2"></textarea>
-    <button class="primary">Send</button>
-  </form>
+  <button id="new-chat" class="link" hidden>Start over</button>
+</div>
+<form id="follow">
+  <textarea id="question" rows="1" aria-label="Ask a question" enterkeyhint="send"></textarea>
+  <button id="send" class="primary">Ask</button>
+  <button id="stop" type="button" class="primary" hidden>Stop</button>
+</form>
 </section>
 
 <section id="search" class="panel" aria-label="Search">
@@ -116,7 +118,7 @@
         <p>New American Standard Bible®, © The Lockman Foundation. All rights reserved.</p>
         <p>Holy Bible, New International Version®, NIV®, © Biblica, Inc.® All rights reserved worldwide.</p>
         <h2>Offline use</h2>
-        <p>Version 15</p>
+        <p>Version 16</p>
         <p id="offline-status" role="status">Checking…</p>
         <p id="install-tip">To install: tap Share in Safari, then Add to Home Screen. Open it from the Home Screen once while you’re online so it can save the Bible text.</p>
       </div>
