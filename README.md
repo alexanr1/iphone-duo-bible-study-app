@@ -15,7 +15,7 @@ Open it: https://alexanr1.github.io/iphone-duo-bible-study-app/
 
 ## Changing it
 
-The site is plain HTML, CSS and JavaScript with no build step. After changing an app file, raise the `APP` number in `sw.js` so installed copies update. Raise `DATA` if a Bible text changes.
+The site is plain HTML, CSS and JavaScript with no build step. After changing an app file, raise the `APP` number in `sw.js` and the version shown in `index.html` so installed copies update. Raise `DATA` if a Bible text changes.
 
 ## Bible text
 
