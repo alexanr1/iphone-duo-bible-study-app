@@ -396,6 +396,7 @@ async function finishSignIn() {
   } catch { status.textContent = noConnection; }
 }
 const DAILY = 'You’ve used today’s free questions. They start again tomorrow.';
+const PER_MINUTE = 'That was a lot of questions in one minute. Wait a minute, then try again.';
 async function problem(r, id = ai) {
   let m = '';
   try { m = (await r.json()).error || ''; } catch {}
@@ -403,7 +404,7 @@ async function problem(r, id = ai) {
   if (id === 'gemma') {
     if (r.status === 429 && /per-day|daily/i.test(text)) return DAILY;
     if (r.status === 404 && /polic|privacy/i.test(text)) return 'Your OpenRouter privacy settings are blocking Gemma. Allow free models at openrouter.ai/settings/privacy, then try again.';
-    if (r.status === 429 && /per-min/i.test(text)) return 'That was a lot of questions in one minute. Wait a minute, then try again.';
+    if (r.status === 429 && /per-min/i.test(text)) return PER_MINUTE;
     if (r.status === 429) return 'The free AIs are all crowded right now. This isn’t your daily limit. Try again in a few minutes, or choose Claude or ChatGPT above.';
     if (r.status >= 500) return `The free AI service is having trouble (error ${r.status}). Try again in a few minutes.`;
     if (r.status === 401) return 'Your sign-in has ended. Tap Sign out, then sign in again.';
@@ -492,9 +493,9 @@ async function answer() {
   renderChat();
   status.textContent = a.name + ' is studying…';
   $('chat').lastElementChild.previousElementSibling.scrollIntoView({ block: 'start' });
-  // Free AIs are often busy for a moment, so try three times before giving up.
+  // Free AIs are often busy for a moment, so try three times in a row, then after 3 seconds, then after 5, then stop.
   for (let tries = 1; ; tries++) {
-    let busy = false, wait = tries * 5;
+    let busy = false, wait = [0, 0, 3, 5, 0][tries - 1];
     failed = ''; finished = false;
     try {
       const r = await fetch(a.url, {
@@ -504,7 +505,7 @@ async function answer() {
       });
       if (!r.ok) {
         failed = await problem(r);
-        busy = (r.status === 429 || r.status >= 500) && failed !== DAILY;
+        busy = (r.status === 429 || r.status >= 500) && failed !== DAILY && failed !== PER_MINUTE;
         wait = Number(r.headers.get('retry-after')) || wait;
       }
       else {
@@ -534,10 +535,10 @@ async function answer() {
       busy = e.busy;
       failed = e.name === 'AbortError' ? 'Stopped.' : e instanceof TypeError ? noConnection : `${a.name} says: ${e.message || 'something went wrong.'}`;
     }
-    if (!busy || ai !== 'gemma' || reply.text || tries === 3 || wait > 30) break;
-    status.textContent = `The free AIs are busy. Trying again in ${wait} seconds…`;
+    if (!busy || ai !== 'gemma' || reply.text || tries === 5 || wait > 30) break;
+    if (wait) status.textContent = `The free AIs are busy. Trying again in ${wait} seconds…`;
     await new Promise(done => {
-      const timer = setTimeout(done, (wait + Math.random()) * 1000);
+      const timer = setTimeout(done, wait ? (wait + Math.random()) * 1000 : 200);
       running.signal.addEventListener('abort', () => { clearTimeout(timer); done(); }, { once: true });
     });
     if (running.signal.aborted) { failed = 'Stopped.'; break; }
