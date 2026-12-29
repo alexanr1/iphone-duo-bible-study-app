@@ -152,6 +152,12 @@ body.covered{background:#41251a}
   .cover-book .binding-stitch{top:0;bottom:0;left:calc(var(--book-spine) + 4px + var(--l))}
   .cover-book .cover-heading{font-size:clamp(28px,min(10.5vw,13dvh),64px)}
 }
+/* A folded Duo keeps its clock and battery in a strip down the right side. The cover runs
+   straight across it, and the title sits well below the clock. */
+@media(max-width:719px) and (orientation:portrait){.book-cover{--r:0px;--l:0px}}
+/* With the book open, a leather edge keeps the white clock readable */
+.duo::after{content:"";position:fixed;inset:0 0 0 auto;width:var(--r);background:#41251a;z-index:5}
+
 /* The Home Screen app draws under the clock and battery, which are always white */
 body::before{content:"";position:fixed;inset:0 0 auto;height:var(--t);background:#41251a;z-index:5}
 

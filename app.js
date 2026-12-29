@@ -53,6 +53,7 @@ function setLayout() {
   const narrow = innerWidth < 560 || (!duo && innerWidth < 720 && innerHeight > innerWidth);
   layout = !narrow ? 'wide' : choice === 'auto' ? (duo ? 'single' : 'split') : choice;
   for (const l of ['wide', 'split', 'single']) document.body.classList.toggle(l, l === layout);
+  document.body.classList.toggle('duo', duo);
   markNav();
 }
 function markNav() {
@@ -347,6 +348,9 @@ async function offline() {
   if (matchMedia('(display-mode:standalone)').matches) $('install-tip').hidden = true;
   if (!('serviceWorker' in navigator)) { status.textContent = 'This browser can’t save the app for offline use.'; return; }
   status.textContent = 'Saving the Bible text to this device…';
+  // When a new version arrives while the book is still closed, switch to it straight away.
+  if (navigator.serviceWorker.controller)
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (!cover.hidden) location.reload(); }, { once: true });
   try {
     const reg = await navigator.serviceWorker.register('sw.js');
     const worker = reg.installing;
