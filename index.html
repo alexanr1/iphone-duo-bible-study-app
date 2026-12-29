@@ -3,30 +3,68 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>iPhone Duo Bible Study App</title>
+<title>The Bible and Study</title>
 <meta name="description" content="Read and search the Bible on iPhone Duo, folded or unfolded, with or without a connection.">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme:light)">
 <meta name="theme-color" content="#121110" media="(prefers-color-scheme:dark)">
-<meta name="apple-mobile-web-app-title" content="Bible Study">
+<meta name="apple-mobile-web-app-title" content="Bible &amp; Study">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="stylesheet" href="style.css">
 </head>
-<body data-view="read" data-panel="books">
+<body data-view="read" data-panel="study" class="covered">
+<section id="cover" aria-label="Cover">
+  <div class="book">
+    <i class="stitch" aria-hidden="true"></i>
+    <h1>The Bible<span>and Study</span></h1>
+    <p class="ornament" aria-hidden="true">✦</p>
+    <blockquote>“The grass withereth, the flower fadeth: but the word of our God shall stand for ever.”<cite>Isaiah 40:8 · KJV</cite></blockquote>
+    <blockquote class="second">“All scripture is given by inspiration of God…<br>That the man of God may be perfect, thoroughly furnished unto all good works.”<cite>2 Timothy 3:16–17 · KJV</cite></blockquote>
+    <p class="hint" aria-hidden="true">← Swipe to open</p>
+    <button id="open-cover" aria-label="Open The Bible and Study. Tap or swipe left."></button>
+  </div>
+</section>
 <nav aria-label="Main">
   <button data-go="read">Read</button>
   <button data-go="books">Books</button>
   <button data-go="search">Search</button>
+  <button data-go="study">Study<span id="badge" hidden></span></button>
 </nav>
 
 <section id="books" class="panel" aria-label="Books of the Bible">
   <div id="book-list"></div>
   <div id="chapter-list" hidden></div>
   <div class="offline">
+    <h2>Translations</h2>
+    <p>King James Version (1769 text) and American Standard Version (1901): public domain in the United States.</p>
+    <p>New American Standard Bible®, © The Lockman Foundation. All rights reserved.</p>
+    <p>Holy Bible, New International Version®, NIV®, © Biblica, Inc.® All rights reserved worldwide.</p>
     <h2>Offline use</h2>
     <p id="offline-status" role="status">Checking…</p>
     <p id="install-tip">To install: tap Share in Safari, then Add to Home Screen. Open it from the Home Screen once while you’re online so it can save the Bible text.</p>
+  </div>
+</section>
+
+<section id="study" class="panel" aria-label="Study with AI">
+  <div id="study-empty">
+    <h2>Study with Claude or ChatGPT</h2>
+    <p>Tap verses in the Bible to highlight them. They’ll collect here, ready to send with your study prompt.</p>
+  </div>
+  <div id="study-ready" hidden>
+    <div class="row"><h2>Highlighted scriptures</h2><button id="clear" class="link">Clear all</button></div>
+    <div id="picked"></div>
+    <h2>Prompt</h2>
+    <p id="prompt"></p>
+    <label for="question">Your question (optional)</label>
+    <textarea id="question" rows="2"></textarea>
+    <div class="ask">
+      <a id="ask-claude" target="_blank" rel="noopener">Ask Claude</a>
+      <a id="ask-chatgpt" target="_blank" rel="noopener">Ask ChatGPT</a>
+    </div>
+    <button id="copy" class="wide-button">Copy prompt and scriptures</button>
+    <p id="ask-status" role="status"></p>
+    <p class="fine">Each opens with your own account and keeps you signed in there. The prompt is copied too, so if the message box is empty, paste it.</p>
   </div>
 </section>
 

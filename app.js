@@ -3,7 +3,10 @@
 const TRANSLATIONS = [
   { id: 'kjv', short: 'KJV', name: 'King James Version' },
   { id: 'asv', short: 'ASV', name: 'American Standard Version (1901)' },
+  { id: 'nasb', short: 'NASB', name: 'New American Standard Bible' },
+  { id: 'niv', short: 'NIV', name: 'New International Version' },
 ];
+const PROMPT = 'Use the bible alone, no outside text or references and explain these scriptures.  If background context is important, include that';
 const NT = 39; // index of Matthew
 const PAGE = 60;
 const ALIASES = { gn: 0, ex: 1, lv: 2, nm: 3, dt: 4, jdg: 6, ps: 18, psalm: 18, prv: 19, qoh: 20, sos: 21, songofsongs: 21, canticles: 21, ezk: 25, dn: 26, mt: 39, mk: 40, lk: 41, jn: 42, jhn: 42, rm: 44, php: 49, phlm: 56, phm: 56, jas: 58, jms: 58, '1jn': 61, '2jn': 62, '3jn': 63, '1pt': 59, '2pt': 60, rv: 65, revelations: 65 };
@@ -18,6 +21,10 @@ function el(tag, props = {}, ...kids) {
   n.append(...kids);
   return n;
 }
+
+// The NASB text marks words added by the translators with braces, shown here as italics.
+const plain = t => t.replace(/[{}]/g, '');
+const rich = t => t.split(/({[^{}]*})/).filter(Boolean).map(s => /^{.*}$/.test(s) ? el('i', {}, plain(s)) : plain(s));
 
 const loaded = {};
 let bible, place = { b: 42, c: 0, v: null };
@@ -67,11 +74,18 @@ function step(p, d) {
 }
 const label = p => `${bible.names[p.b]} ${p.c + 1}`;
 
+function verseElement(v, t) {
+  const n = el('p', { className: 'verse' + (place.v === v ? ' target' : ''), tabIndex: 0 }, el('sup', {}, String(v)), ...rich(t));
+  n.dataset.v = v;
+  n.setAttribute('role', 'button');
+  n.setAttribute('aria-pressed', picks.has(pickKey(place.b, place.c, v)));
+  return n;
+}
 function renderPage() {
   const page = $('page');
   $('place').textContent = label(place);
   const verses = bible.books[place.b][place.c].flatMap((t, i) => t === null ? [] :
-    [el('p', { className: 'verse' + (place.v === i + 1 ? ' target' : '') }, el('sup', {}, String(i + 1)), t)]);
+    [verseElement(i + 1, t)]);
   const turn = el('div', { className: 'turn' });
   for (const d of [-1, 1]) {
     const p = step(place, d);
@@ -140,6 +154,82 @@ function renderBooks() {
   }
 }
 
+/* ---------- study ---------- */
+const pickKey = (b, c, v) => b * 1e6 + c * 1e3 + v; // sorts in Bible order
+let picks = new Set();
+try { picks = new Set(JSON.parse(store.get('picks')) || []); } catch {}
+
+function togglePick(verse) {
+  const key = pickKey(place.b, place.c, Number(verse.dataset.v));
+  if (!picks.delete(key)) picks.add(key);
+  verse.setAttribute('aria-pressed', picks.has(key));
+  savePicks();
+}
+function savePicks() {
+  store.set('picks', JSON.stringify([...picks]));
+  renderStudy();
+}
+// Neighbouring verses become one passage, such as Romans 8:28-30.
+function passages() {
+  const out = [];
+  for (const key of [...picks].sort((x, y) => x - y)) {
+    const b = Math.floor(key / 1e6), c = Math.floor(key / 1e3) % 1e3, v = key % 1e3;
+    const text = bible.books[b]?.[c]?.[v - 1];
+    if (!text) continue; // this verse is not in the chosen translation
+    const last = out.at(-1);
+    if (last && last.b === b && last.c === c && last.to === v - 1) { last.to = v; last.verses.push([v, plain(text)]); last.keys.push(key); }
+    else out.push({ b, c, from: v, to: v, verses: [[v, plain(text)]], keys: [key] });
+  }
+  return out;
+}
+const passageName = p => `${label(p)}:${p.from}${p.to > p.from ? '-' + p.to : ''}`;
+function fullPrompt() {
+  const question = $('question').value.trim();
+  return [PROMPT, ...(question ? ['My question: ' + question] : []),
+    ...passages().map(p => `${passageName(p)} (${translation.short})\n` +
+      p.verses.map(([v, t]) => p.verses.length > 1 ? `${v} ${t}` : t).join('\n'))].join('\n\n');
+}
+function renderStudy() {
+  const list = passages();
+  $('study-empty').hidden = list.length > 0;
+  $('study-ready').hidden = !list.length;
+  const count = list.reduce((n, p) => n + p.verses.length, 0);
+  $('badge').hidden = !count;
+  $('badge').textContent = count;
+  $('ask-status').textContent = '';
+  $('picked').replaceChildren(...list.map(p => {
+    const remove = el('button', { className: 'remove', onclick: () => { p.keys.forEach(k => picks.delete(k)); savePicks(); markPicks(); } }, '×');
+    remove.setAttribute('aria-label', 'Remove ' + passageName(p));
+    return el('div', { className: 'pick' },
+      el('button', { className: 'result', onclick: () => go({ b: p.b, c: p.c, v: p.from }) },
+        el('strong', {}, `${passageName(p)} (${translation.short})`), el('span', {}, p.verses.map(x => x[1]).join(' '))), remove);
+  }));
+  updateLinks();
+}
+function markPicks() {
+  for (const v of document.querySelectorAll('.verse'))
+    v.setAttribute('aria-pressed', picks.has(pickKey(place.b, place.c, Number(v.dataset.v))));
+}
+// Very long links can be refused, so past this length only the copied prompt is used.
+const LINK_LIMIT = 6000;
+let linkFits = true;
+function updateLinks() {
+  const q = encodeURIComponent(fullPrompt());
+  linkFits = q.length <= LINK_LIMIT;
+  $('ask-claude').href = 'https://claude.ai/new' + (linkFits ? '?q=' + q : '');
+  $('ask-chatgpt').href = 'https://chatgpt.com/' + (linkFits ? '?q=' + q : '');
+}
+async function copyPrompt(app) {
+  try {
+    await navigator.clipboard.writeText(fullPrompt());
+    $('ask-status').textContent = !app ? 'Copied.' : linkFits
+      ? `Copied and opening ${app}. If the message box is empty, paste.`
+      : `This is too long to fill in automatically. It’s copied, so paste it into ${app}.`;
+  } catch {
+    $('ask-status').textContent = 'Couldn’t copy the prompt. Check that this browser allows copying.';
+  }
+}
+
 /* ---------- search ---------- */
 const squash = s => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 function parseReference(q) {
@@ -181,11 +271,13 @@ function runSearch() {
   if (ref && /\d\D*$/.test(q)) { $('summary').textContent = ''; return; }
   const patterns = buildPatterns(q);
   if (!patterns.length) { $('summary').textContent = 'Type a word to search for.'; return; }
+  const verses = bible.books;
   const tests = patterns.map(p => new RegExp(p, 'iu'));
   highlight = new RegExp(patterns.join('|'), 'giu');
   const scope = $('scope').value;
   for (let b = scope === 'nt' ? NT : 0; b < (scope === 'ot' ? NT : 66); b++)
-    bible.books[b].forEach((ch, c) => ch.forEach((t, i) => {
+    verses[b].forEach((ch, c) => ch.forEach((raw, i) => {
+      const t = raw && plain(raw);
       if (t && tests.every(r => r.test(t))) hits.push({ b, c, v: i + 1, t });
     }));
   $('summary').textContent = hits.length
@@ -249,6 +341,36 @@ async function offline() {
   }
 }
 
+/* ---------- cover ---------- */
+// Shown when the app opens and when the phone is folded shut; unfolding opens the book.
+const cover = $('cover'), behind = ['nav', 'main', '.panel'].flatMap(s => [...document.querySelectorAll(s)]);
+function setCover(on) {
+  document.body.classList.toggle('covered', on);
+  cover.hidden = !on;
+  cover.classList.remove('opening');
+  for (const n of behind) n.inert = on;
+}
+function openCover() {
+  if (cover.hidden || cover.classList.contains('opening')) return;
+  if (matchMedia('(prefers-reduced-motion:reduce)').matches) return setCover(false);
+  cover.classList.add('opening');
+  setTimeout(() => setCover(false), 260);
+}
+let swipe = null;
+cover.addEventListener('pointerdown', e => { swipe = { x: e.clientX, y: e.clientY }; });
+cover.addEventListener('pointerup', e => {
+  if (swipe && swipe.x - e.clientX > 42 && swipe.x - e.clientX > 1.4 * Math.abs(e.clientY - swipe.y)) openCover();
+  swipe = null;
+});
+$('open-cover').onclick = openCover;
+const unfolded = matchMedia('(min-width:560px) and (min-height:431px)');
+unfolded.addEventListener('change', () => {
+  if (unfolded.matches) setCover(false);
+  // Folding shut leaves a narrow screen; turning or resizing a wide one does not.
+  else if (!wide.matches) setCover(true);
+});
+setCover(true);
+
 /* ---------- start ---------- */
 for (const b of document.querySelectorAll('nav button')) b.onclick = () => {
   if (b.dataset.go === 'books' && document.body.dataset.panel === 'books') { openBook = null; if (bible) renderBooks(); }
@@ -262,12 +384,26 @@ let timer;
 $('q').oninput = () => { clearTimeout(timer); timer = setTimeout(() => bible && runSearch(), 200); };
 $('scope').onchange = () => bible && runSearch();
 $('search-form').onsubmit = e => { e.preventDefault(); clearTimeout(timer); if (bible) runSearch(); $('q').blur(); };
+$('page').addEventListener('click', e => {
+  const verse = e.target.closest('.verse');
+  if (verse && getSelection().isCollapsed) togglePick(verse);
+});
+$('page').addEventListener('keydown', e => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.verse')) { e.preventDefault(); togglePick(e.target); }
+});
+$('prompt').textContent = PROMPT;
+$('question').value = store.get('question') || '';
+$('question').oninput = () => { store.set('question', $('question').value); updateLinks(); };
+$('clear').onclick = () => { picks.clear(); savePicks(); markPicks(); };
+$('copy').onclick = () => copyPrompt();
+$('ask-claude').onclick = () => { copyPrompt('Claude'); };
+$('ask-chatgpt').onclick = () => { copyPrompt('ChatGPT'); };
 $('translation').append(...TRANSLATIONS.map(t => el('option', { value: t.id }, t.short)));
 $('translation').onchange = async e => {
   const ok = await setTranslation(TRANSLATIONS.find(t => t.id === e.target.value));
   if (!ok) { alert('That translation couldn’t be loaded. Check your connection and try again.'); return; }
   if (!bible.books[place.b][place.c]) place = { ...place, c: 0, v: null };
-  renderPage(); runSearch();
+  renderPage(); runSearch(); renderStudy();
 };
 addEventListener('hashchange', () => {
   const p = bible && fromHash(location.hash);
@@ -282,6 +418,7 @@ async function start() {
   }
   place = fromHash(location.hash) || fromHash(store.get('place') || '') || place;
   renderPage();
+  renderStudy();
   $('q').value = store.get('query') || '';
   runSearch();
   offline();
