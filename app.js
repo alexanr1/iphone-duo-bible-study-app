@@ -897,6 +897,7 @@ async function start() {
   offline();
   finishSignIn();
 }
+$('version').textContent = document.querySelector('.cover-version').textContent; // the same number as the cover
 $('hide-bible').onclick = () => document.body.classList.add('no-bible');
 $('layout').value = store.get('layout') === 'single' ? 'single' : 'split';
 $('layout').onchange = () => { store.set('layout', $('layout').value); setLayout(); };
