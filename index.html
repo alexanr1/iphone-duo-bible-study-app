@@ -31,26 +31,6 @@
   <button data-go="study">Study<span id="badge" hidden></span></button>
 </nav>
 
-<section id="books" class="panel" aria-label="Books of the Bible">
-  <div id="book-list"></div>
-  <div id="chapter-list" hidden></div>
-  <div class="offline">
-    <h2><label for="layout">Layout on a narrow screen</label></h2>
-    <select id="layout">
-      <option value="split">Study on top, Bible below</option>
-      <option value="single">One at a time</option>
-    </select>
-    <h2>Translations</h2>
-    <p>King James Version (1769 text) and American Standard Version (1901): public domain in the United States.</p>
-    <p>New American Standard Bible®, © The Lockman Foundation. All rights reserved.</p>
-    <p>Holy Bible, New International Version®, NIV®, © Biblica, Inc.® All rights reserved worldwide.</p>
-    <h2>Offline use</h2>
-    <p>Version 14</p>
-    <p id="offline-status" role="status">Checking…</p>
-    <p id="install-tip">To install: tap Share in Safari, then Add to Home Screen. Open it from the Home Screen once while you’re online so it can save the Bible text.</p>
-  </div>
-</section>
-
 <section id="study" class="panel" aria-label="Study with AI">
   <div class="row ai-row">
     <label for="ai">Study with</label>
@@ -112,7 +92,7 @@
 
 <main>
   <header>
-    <button id="place" aria-label="Choose a book and chapter"></button>
+    <button id="place" aria-expanded="false" aria-controls="books"></button>
     <button id="ask-bar" class="primary" disabled>Ask AI</button>
     <select id="translation" aria-label="Translation"></select>
     <button id="smaller" aria-label="Smaller text">A−</button>
@@ -120,6 +100,28 @@
     <button id="hide-bible" aria-label="Hide Bible">Hide</button>
   </header>
   <article id="page" tabindex="-1"><p>Loading the Bible…</p></article>
+  <div id="scrim"></div>
+  <aside id="books" aria-label="Books of the Bible" inert>
+    <div class="row"><h2>Books</h2><button id="close-books" aria-label="Close and stay here">×</button></div>
+    <div id="book-scroll">
+      <div id="book-list"></div>
+      <div class="offline">
+        <h2><label for="layout">Layout on a narrow screen</label></h2>
+        <select id="layout">
+          <option value="split">Study on top, Bible below</option>
+          <option value="single">One at a time</option>
+        </select>
+        <h2>Translations</h2>
+        <p>King James Version (1769 text) and American Standard Version (1901): public domain in the United States.</p>
+        <p>New American Standard Bible®, © The Lockman Foundation. All rights reserved.</p>
+        <p>Holy Bible, New International Version®, NIV®, © Biblica, Inc.® All rights reserved worldwide.</p>
+        <h2>Offline use</h2>
+        <p>Version 15</p>
+        <p id="offline-status" role="status">Checking…</p>
+        <p id="install-tip">To install: tap Share in Safari, then Add to Home Screen. Open it from the Home Screen once while you’re online so it can save the Bible text.</p>
+      </div>
+    </div>
+  </aside>
 </main>
 <script src="app.js"></script>
 </body>

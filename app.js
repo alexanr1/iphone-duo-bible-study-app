@@ -92,6 +92,7 @@ function fromHash(hash) {
 }
 function go(p) {
   const h = hashFor(p);
+  setPicker(false);
   show('read');
   if (location.hash === h) { place = p; renderPage(); } else location.hash = h;
 }
@@ -114,6 +115,7 @@ function verseElement(v, t) {
 function renderPage() {
   const page = $('page');
   $('place').textContent = label(place);
+  $('place').setAttribute('aria-label', label(place) + '. Choose a book and chapter');
   const verses = bible.books[place.b][place.c].flatMap((t, i) => t === null ? [] :
     [verseElement(i + 1, t)]);
   const turn = el('div', { className: 'turn' });
@@ -155,33 +157,45 @@ $('page').addEventListener('scroll', rememberSpot, { passive: true });
 new ResizeObserver(restoreSpot).observe($('page'));
 
 /* ---------- books ---------- */
+// The panel that slides over the Bible from the right. Tapping a book opens its chapters below it.
 function renderBooks() {
-  const list = $('book-list'), chapters = $('chapter-list');
-  list.hidden = openBook !== null;
-  chapters.hidden = openBook === null;
-  if (openBook === null) {
-    const group = (title, from, to) => {
-      const g = el('div', { className: 'books' });
-      for (let i = from; i < to; i++) {
-        const b = el('button', { onclick: () => { openBook = i; renderBooks(); $('books').scrollTop = 0; } }, bible.names[i]);
-        b.setAttribute('aria-current', i === place.b);
-        g.append(b);
-      }
-      return [el('h2', {}, title), g];
-    };
-    list.replaceChildren(...group('Old Testament', 0, NT), ...group('New Testament', NT, 66));
-  } else {
-    const g = el('div', { className: 'chapters' });
-    bible.books[openBook].forEach((_, c) => {
-      const b = el('button', { onclick: () => go({ b: openBook, c, v: null }) }, String(c + 1));
-      b.setAttribute('aria-label', `${bible.names[openBook]} ${c + 1}`);
-      b.setAttribute('aria-current', openBook === place.b && c === place.c);
+  const group = (title, from, to) => {
+    const g = el('div', { className: 'books' });
+    for (let i = from; i < to; i++) {
+      const b = el('button', { onclick: () => { openBook = openBook === i ? null : i; renderBooks(); showOpenBook('nearest'); } }, bible.names[i]);
+      b.setAttribute('aria-current', i === place.b);
+      b.setAttribute('aria-expanded', i === openBook);
       g.append(b);
-    });
-    chapters.replaceChildren(
-      el('button', { className: 'back', onclick: () => { openBook = null; renderBooks(); } }, '‹ All books'),
-      el('h2', {}, bible.names[openBook]), g);
-  }
+      if (i === openBook) g.append(chapterGrid(i));
+    }
+    return [el('h2', {}, title), g];
+  };
+  $('book-list').replaceChildren(...group('Old Testament', 0, NT), ...group('New Testament', NT, 66));
+}
+function chapterGrid(i) {
+  const g = el('div', { className: 'chapters' });
+  bible.books[i].forEach((_, c) => {
+    const b = el('button', { onclick: () => go({ b: i, c, v: null }) }, String(c + 1));
+    b.setAttribute('aria-label', `${bible.names[i]} ${c + 1}`);
+    b.setAttribute('aria-current', i === place.b && c === place.c);
+    g.append(b);
+  });
+  return g;
+}
+function showOpenBook(block) {
+  const g = document.querySelector('.chapters'), b = document.querySelector('.books [aria-expanded=true]');
+  g?.scrollIntoView({ block });
+  // A long book's chapters can be taller than the panel, so keep its name in view.
+  if (b && b.getBoundingClientRect().top < $('book-scroll').getBoundingClientRect().top) b.scrollIntoView({ block: 'start' });
+}
+function setPicker(on) {
+  if (on && !bible) return;
+  if (on) { show('read'); openBook = place.b; renderBooks(); }
+  document.body.classList.toggle('picking', on);
+  $('place').setAttribute('aria-expanded', on);
+  $('books').inert = !on;
+  $('page').inert = on;
+  if (on) { showOpenBook('center'); $('close-books').focus({ preventScroll: true }); }
 }
 
 /* ---------- study ---------- */
@@ -679,10 +693,32 @@ if (returned) show('study');
 
 /* ---------- start ---------- */
 for (const b of document.querySelectorAll('nav button')) b.onclick = () => {
-  if (b.dataset.go === 'books' && document.body.dataset.panel === 'books') { openBook = null; if (bible) renderBooks(); }
+  if (b.dataset.go === 'books') return setPicker(true);
+  setPicker(false);
   show(b.dataset.go);
 };
-$('place').onclick = () => { if (!bible) return; openBook = place.b; renderBooks(); show('books'); $('books').scrollTop = 0; };
+$('place').onclick = () => setPicker(!document.body.classList.contains('picking'));
+$('close-books').onclick = $('scrim').onclick = () => { setPicker(false); $('place').focus({ preventScroll: true }); };
+addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('picking')) $('close-books').click(); });
+
+// Swipe left for the next chapter and right for the one before, like turning pages.
+let drag = null;
+$('page').addEventListener('pointerdown', e => {
+  drag = e.isPrimary && e.pointerType !== 'mouse' ? { x: e.clientX, y: e.clientY, t: e.timeStamp } : null;
+});
+$('page').addEventListener('pointercancel', () => { drag = null; });
+$('page').addEventListener('pointerup', e => {
+  const from = drag;
+  drag = null;
+  if (!from || !bible || !getSelection().isCollapsed || e.timeStamp - from.t > 800) return;
+  const dx = e.clientX - from.x, dy = e.clientY - from.y;
+  if (Math.abs(dx) < 60 || Math.abs(dx) < 1.6 * Math.abs(dy)) return;
+  const p = step(place, dx < 0 ? 1 : -1);
+  if (!p) return;
+  go(p);
+  if (!matchMedia('(prefers-reduced-motion:reduce)').matches)
+    $('page').animate([{ transform: `translateX(${dx < 0 ? 60 : -60}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 200, easing: 'ease-out' });
+});
 $('smaller').onclick = () => setSize(size - 1);
 $('larger').onclick = () => setSize(size + 1);
 $('more').onclick = showMore;
@@ -717,7 +753,7 @@ $('translation').onchange = async e => {
 };
 addEventListener('hashchange', () => {
   const p = bible && fromHash(location.hash);
-  if (p) { place = p; show('read'); renderPage(); }
+  if (p) { setPicker(false); place = p; show('read'); renderPage(); }
 });
 
 async function start() {
