@@ -372,7 +372,8 @@ const AIS = {
   },
 };
 let ai = AIS[store.get('ai')] ? store.get('ai') : 'gemma';
-const connection = () => store.get(AIS[ai].slot);
+const connection = (id = ai) => store.get(AIS[id].slot);
+const freeFirst = () => ai !== 'gemma' && store.get('free-first') !== 'no'; // Claude and ChatGPT step in only when the free AI can't answer
 let chat = []; // { role, text, ai, note? }: the first entry is the prompt with its scriptures
 try { chat = JSON.parse(store.get('chat')) || []; } catch {}
 let running = null, wanted = false; // wanted: Ask AI (true) or a typed question ('question') is waiting for a connection
@@ -386,7 +387,11 @@ function renderAI() {
   $('connect').hidden = connected;
   $('with-sign-in').hidden = !free;
   $('key-form').hidden = free;
+  $('free-first').hidden = free || !connected;
+  $('try-free').checked = freeFirst();
+  $('free-needs-sign-in').hidden = !freeFirst() || !!connection('gemma');
   if (!free) {
+    $('free-label').textContent = `Try the free AI first, then ${a.name}`;
     $('key-title').textContent = `Use your own ${a.name} key`;
     $('key-help').textContent = `How to get a ${a.name} key`;
     $('key-steps').replaceChildren(...a.steps.map(step => el('li', {}, ...step.map(part =>
@@ -398,11 +403,12 @@ function renderAI() {
 }
 const base64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const random = () => base64url(crypto.getRandomValues(new Uint8Array(32)));
+const signInStatus = () => $(ai !== 'gemma' && connection() ? 'chat-status' : 'connect-status'); // the first is seen when a key is already connected
 async function signIn() {
   const verifier = random(), state = random();
   // Kept until we come back; the code that comes back is useless without it.
-  store.set('sign-in', JSON.stringify({ verifier, state, wanted }));
-  if (!store.get('sign-in')) { $('connect-status').textContent = 'This browser won’t save your sign-in. Turn off private browsing and try again.'; return; }
+  store.set('sign-in', JSON.stringify({ verifier, state, wanted, stay: ai !== 'gemma' }));
+  if (!store.get('sign-in')) { signInStatus().textContent = 'This browser won’t save your sign-in. Turn off private browsing and try again.'; return; }
   const challenge = base64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
   location.assign('https://openrouter.ai/auth?' + new URLSearchParams({
     callback_url: location.origin + location.pathname, code_challenge: challenge, code_challenge_method: 'S256',
@@ -415,7 +421,7 @@ async function finishSignIn() {
   let saved = null;
   try { saved = JSON.parse(store.get('sign-in')); } catch {}
   store.set('sign-in', '');
-  const status = $('connect-status');
+  const status = signInStatus();
   if (!code) { status.textContent = 'Sign-in was cancelled.'; return; }
   if (!saved || saved.state !== state) { status.textContent = 'That sign-in didn’t match this device. Tap Sign in to try again.'; return; }
   status.textContent = 'Finishing sign-in…';
@@ -427,7 +433,8 @@ async function finishSignIn() {
     const key = r.ok && (await r.json()).key;
     if (!key) { status.textContent = 'Sign-in didn’t finish. Tap Sign in to try again.'; return; }
     store.set('key-openrouter', key);
-    store.set('ai', ai = 'gemma');
+    if (!saved.stay) store.set('ai', ai = 'gemma');
+    status.textContent = '';
     renderAI();
     resume(saved.wanted);
   } catch { status.textContent = noConnection; }
@@ -518,11 +525,13 @@ function askQuestion(e) {
 // Kept while typing, so signing in or reloading doesn't lose it.
 function setQuestion(q) { $('question').value = q; store.set('question', q); }
 async function answer() {
-  const a = AIS[ai];
+  // With Claude or ChatGPT chosen, the free AI gets three quick tries before the reader's own key is used.
+  const trial = freeFirst() && !!connection('gemma');
+  let using = trial ? 'gemma' : ai, a = AIS[using];
   // "kept" entries were answered here and are not sent. Conversations saved by older versions already start with the prompt.
   const messages = chat.filter(m => !m.kept).map((m, i) => ({ role: m.role, content: m.role === 'assistant' || m.text.startsWith(PROMPT) ? m.text
     : [PROMPT, ...(i || m.q ? [RULE] : []), m.text].join('\n\n') }));
-  const reply = { role: 'assistant', text: '', ai };
+  const reply = { role: 'assistant', text: '', ai: using };
   chat.push(reply);
   running = new AbortController();
   const status = $('chat-status');
@@ -534,14 +543,17 @@ async function answer() {
   for (let tries = 1; ; tries++) {
     let busy = false, wait = [0, 0, 3, 5, 0][tries - 1];
     failed = ''; finished = false;
+    const trying = trial && using === 'gemma', slow = new AbortController();
+    const timer = trying && setTimeout(() => slow.abort(), 40000); // a free AI that never starts shouldn't hold up the paid one
     try {
       const r = await fetch(a.url, {
-        method: 'POST', signal: running.signal,
-        headers: { 'content-type': 'application/json', ...a.headers(connection()), ...a.extra },
+        method: 'POST', signal: AbortSignal.any([running.signal, slow.signal]),
+        headers: { 'content-type': 'application/json', ...a.headers(connection(using)), ...a.extra },
         body: JSON.stringify(a.body(messages)),
       });
       if (!r.ok) {
-        failed = await problem(r);
+        failed = await problem(r, using);
+        if (trying && r.status === 401) { store.set(a.slot, ''); renderAI(); } // shows the free sign-in again
         busy = (r.status === 429 || r.status >= 500) && failed !== DAILY && failed !== PER_MINUTE;
         wait = Number(r.headers.get('retry-after')) || wait;
       }
@@ -560,7 +572,7 @@ async function answer() {
             if (!data.trim() || finished) continue;
             const got = a.read(JSON.parse(data));
             if (got?.by) reply.by = got.by;
-            if (got?.text) reply.text += got.text;
+            if (got?.text) { reply.text += got.text; clearTimeout(timer); }
             if (got?.stop) reply.note = got.stop === 'cut' ? 'This answer reached its length limit.' : a.name + ' declined to finish this answer.';
             if (got?.done) finished = true;
           }
@@ -571,8 +583,17 @@ async function answer() {
     } catch (e) {
       busy = e.busy;
       failed = e.name === 'AbortError' ? 'Stopped.' : e instanceof TypeError ? noConnection : `${a.name} says: ${e.message || 'something went wrong.'}`;
+    } finally { clearTimeout(timer); }
+    if (trying && !reply.text && !running.signal.aborted && !(busy && tries < 3 && wait <= 3)) {
+      using = ai; a = AIS[ai];
+      reply.ai = ai;
+      reply.by = `${a.name} (${failed === DAILY ? 'today’s free questions are used up' : 'the free AI wasn’t available'})`;
+      delete reply.note;
+      status.textContent = `The free AI isn’t available. Asking ${a.name}…`;
+      drawAnswer($('chat').lastElementChild, reply);
+      continue;
     }
-    if (!busy || ai !== 'gemma' || reply.text || tries === 5 || wait > 30) break;
+    if (!busy || using !== 'gemma' || reply.text || tries === 5 || wait > 30) break;
     if (wait) status.textContent = `The free AIs are busy. Trying again in ${wait} seconds…`;
     await new Promise(done => {
       const timer = setTimeout(done, wait ? (wait + Math.random()) * 1000 : 200);
@@ -604,7 +625,7 @@ function renderChat() {
   $('stop').hidden = !running;
   $('send').hidden = !!running;
   $('new-chat').hidden = !!running || !chat.length;
-  $('ask').disabled = $('ai').disabled = $('disconnect').disabled = !!running;
+  $('ask').disabled = $('ai').disabled = $('disconnect').disabled = $('try-free').disabled = $('free-sign-in').disabled = !!running;
   $('ask-bar').disabled = !!running || !bible || !passages().length;
   $('ask').textContent = chat.length ? 'Ask AI again' : 'Ask AI';
 }
@@ -916,8 +937,9 @@ $('clear').onclick = () => { picks.clear(); savePicks(); markPicks(); };
 $('ai').append(...Object.entries(AIS).map(([id, a]) => el('option', { value: id }, a.label || a.name)));
 $('ai').onchange = () => { ai = $('ai').value; store.set('ai', ai); $('chat-status').textContent = ''; renderAI(); };
 $('disconnect').onclick = () => { store.set(AIS[ai].slot, ''); renderAI(); };
+$('try-free').onchange = () => { store.set('free-first', $('try-free').checked ? 'yes' : 'no'); renderAI(); };
 $('key-form').onsubmit = connect;
-$('sign-in').onclick = signIn;
+$('sign-in').onclick = $('free-sign-in').onclick = signIn;
 $('ask').onclick = $('ask-bar').onclick = ask;
 $('follow').onsubmit = askQuestion;
 $('question').value = store.get('question') || '';

@@ -80,6 +80,10 @@ mark{background:var(--mark);color:inherit;border-radius:3px}
 #ai-state{flex:1;color:var(--soft);font-size:.9rem}
 .primary{display:block;width:100%;min-height:48px;margin-top:12px;padding:8px 12px;background:var(--red);color:var(--on-red);font-weight:650}
 .primary:disabled{opacity:.55}
+#free-first{margin-bottom:12px}
+#free-first label{display:flex;align-items:center;gap:8px;min-height:44px;font-weight:600}
+#free-first input{width:20px;height:20px;flex:none;accent-color:var(--red)}
+#free-first .link{padding:0}
 #connect{padding:14px;margin-bottom:16px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
 #connect summary{padding:14px 0 6px;font-weight:650;cursor:pointer}
 #key{margin-top:6px}
