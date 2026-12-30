@@ -876,6 +876,25 @@ $('page').addEventListener('pointerup', e => {
   if (!matchMedia('(prefers-reduced-motion:reduce)').matches)
     $('page').animate([{ transform: `translateX(${dx < 0 ? 60 : -60}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 200, easing: 'ease-out' });
 });
+// iOS keeps its scroll line out of the clock's column, which put it through the middle of the text on an open Duo.
+// There, style.css hides it and shows this one at the edge of the screen instead.
+for (const box of [$('page'), $('book-scroll')]) {
+  const line = el('div', { className: 'scroll-line' });
+  line.setAttribute('aria-hidden', 'true');
+  box.after(line);
+  let fade;
+  box.addEventListener('scroll', () => {
+    const { scrollTop, scrollHeight, clientHeight } = box, track = clientHeight - 8;
+    const height = Math.max(36, track * clientHeight / scrollHeight);
+    const at = Math.min(1, Math.max(0, scrollTop / (scrollHeight - clientHeight || 1)));
+    const top = box.getBoundingClientRect().top - box.parentElement.getBoundingClientRect().top;
+    line.style.height = height + 'px';
+    line.style.transform = `translateY(${top + 4 + at * (track - height)}px)`;
+    line.classList.toggle('on', scrollHeight > clientHeight + 1);
+    clearTimeout(fade);
+    fade = setTimeout(() => line.classList.remove('on'), 900);
+  }, { passive: true });
+}
 $('smaller').onclick = () => setSize(size - 1);
 $('larger').onclick = () => setSize(size + 1);
 $('more').onclick = showMore;

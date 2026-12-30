@@ -303,3 +303,18 @@ body #study{flex-direction:column;padding:0;overflow:hidden}
 .split nav{padding-top:calc(6px + var(--t))}
 :is(.wide,.split) nav button{padding:8px 6px;border:1px solid var(--line);border-radius:12px 12px 0 0;background:color-mix(in srgb,var(--panel) 45%,var(--strip));white-space:nowrap}
 :is(.wide,.split) nav button[aria-current=true]{background:var(--panel);border-bottom-color:var(--panel);border-radius:12px 12px 0 0;box-shadow:inset 0 3px var(--red)}
+
+/* An open Duo's own scroll line, at the far right edge (see app.js) */
+#books{position:relative}
+.scroll-line{display:none}
+@media(min-width:600px) and (min-height:540px){
+  .duo.wide :is(#page,#book-scroll){scrollbar-width:none}
+  .duo.wide :is(#page,#book-scroll)::-webkit-scrollbar{display:none}
+  .duo.wide .scroll-line{display:block;position:absolute;top:0;right:3px;width:3px;border-radius:2px;background:var(--ink);opacity:0;pointer-events:none;transition:opacity .3s}
+  .duo.wide .scroll-line.on{opacity:.4;transition:none}
+}
+/* Held sideways there is room for the version in the top row; upright it stays in the second */
+@media(min-width:720px) and (min-height:540px){
+  .duo.wide #version{order:0}
+  .duo.wide #place{max-width:calc(100% - 172px)}
+}
