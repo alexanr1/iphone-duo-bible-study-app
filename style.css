@@ -52,7 +52,11 @@ select{min-height:44px;border:1px solid var(--line);border-radius:8px;background
 .offline p+p{margin-top:6px}
 
 #search-form{display:flex;flex-wrap:wrap;gap:8px}
-#q{flex:1 1 200px;min-width:0;min-height:46px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 12px}
+#q-box{position:relative;display:flex;flex:1 1 200px;min-width:0}
+#q::-webkit-search-cancel-button{display:none}
+#clear-q{position:absolute;right:0;top:1px;width:44px;font-size:1.5rem;line-height:1;color:var(--soft)}
+#q:placeholder-shown+#clear-q{display:none}
+#q{-webkit-appearance:none;appearance:none;flex:1;width:100%;min-width:0;min-height:46px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 44px 0 12px}
 #scope{flex:1 1 140px}
 #summary{color:var(--soft);font-size:.92rem;margin:12px 0 4px}
 .result{display:block;width:100%;text-align:left;padding:11px 4px;border-radius:0;border-bottom:1px solid var(--line)}
@@ -219,8 +223,9 @@ body:not(.split) #hide-bible{display:none}
 }
 
 /* An open Duo: both pages run to every edge of the glass. The clock floats over the top right corner,
-   about 80 points wide and 105 tall, so only the Bible's two rows of controls step aside for it. */
-@media(min-width:600px) and (min-height:600px){
+   about 80 points wide and 105 tall, so only the Bible's two rows of controls step aside for it.
+   540 leaves room for the band iOS can leave on top after a turn (see closeGap in app.js). */
+@media(min-width:600px) and (min-height:540px){
   .duo.wide{--t:0px;--r:0px}
   .duo.wide main header{flex-wrap:wrap;padding:8px 84px 6px 16px}
   .duo.wide #place{flex:0 1 auto;max-width:calc(100% - 92px)}
@@ -283,10 +288,10 @@ body #study{flex-direction:column;padding:0;overflow:hidden}
 
 /* The version on an open Duo: top right, beside the clock */
 #version{display:none}
-@media(min-width:600px) and (min-height:600px){
+@media(min-width:600px) and (min-height:540px){
   .duo.wide #version{display:block;order:3;margin-left:auto;color:var(--soft);font-size:11px;white-space:nowrap}
 }
-@media(min-width:600px) and (max-width:719px) and (min-height:600px){
+@media(min-width:600px) and (max-width:719px) and (min-height:540px){
   .duo.wide :is(#smaller,#larger){min-width:32px}
   .duo.wide #version{font-size:10px}
 }

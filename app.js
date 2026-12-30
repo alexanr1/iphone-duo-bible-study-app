@@ -53,7 +53,7 @@ function show(view) {
 }
 // The Duo's screens are about 1.4 times as tall as they are wide; other phones are 1.75 or more.
 const isDuo = () => navigator.maxTouchPoints > 0 &&
-  Math.max(screen.width, screen.height) / Math.min(screen.width, screen.height) < 1.6;
+  Math.max(screen.width, screen.height) / Math.min(screen.width, screen.height) < 1.7; // 1.62 when a turn leaves the band described at closeGap
 // Asking the style engine is reliable while the phone is folding; innerWidth can lag behind.
 const fits = q => matchMedia(q).matches;
 // Safari 27.1's fold APIs, off by default: Settings > Apps > Safari > Advanced > Feature Flags.
@@ -80,6 +80,43 @@ for (const q of ['(max-width:559.9px)', '(max-width:719.9px)', '(orientation:por
 for (const q of [bookFold, laptopFold]) q.addEventListener('change', setLayout);
 navigator.devicePosture?.addEventListener('change', setLayout);
 new ResizeObserver(setLayout).observe(document.documentElement);
+
+// An iOS 27 bug in Home Screen apps: turned sideways, the page can keep the upright status bar's height as an
+// empty band on top (on an open Duo, 587 points tall instead of 669). CSS can't reach the band, but switching
+// viewport-fit off and on makes iOS measure again. The timing is touchy, so try a few lengths, and only if there is a gap.
+const sideways = matchMedia('(orientation:landscape)');
+const viewportTag = document.querySelector('meta[name=viewport]'), viewportFit = viewportTag.content;
+const homeScreen = () => navigator.standalone || fits('(display-mode:standalone)');
+const typing = () => /^(INPUT|TEXTAREA)$/.test(document.activeElement?.tagName);
+function hasGap() {
+  const ruler = el('div');
+  ruler.style.cssText = 'position:fixed;visibility:hidden;height:100lvh';
+  document.body.append(ruler);
+  const gap = ruler.offsetHeight - innerHeight;
+  ruler.remove();
+  return gap > 1;
+}
+let gapTimer, gapWaits = false;
+function closeGap(tries = 0) {
+  clearTimeout(gapTimer);
+  gapTimer = setTimeout(() => {
+    gapWaits = false;
+    if (!homeScreen() || !sideways.matches || document.hidden || !hasGap()) return;
+    if (typing()) { gapWaits = true; return; } // the keyboard is up: wait until it closes
+    let frames = [2, 6, 20][tries];
+    if (!frames) return;
+    viewportTag.content = viewportFit.replace('=cover', '=auto');
+    requestAnimationFrame(function hold() {
+      if (--frames) return requestAnimationFrame(hold);
+      viewportTag.content = viewportFit;
+      closeGap(tries + 1);
+    });
+  }, 1000);
+}
+sideways.addEventListener('change', () => closeGap());
+addEventListener('pageshow', () => closeGap());
+document.addEventListener('visibilitychange', () => closeGap());
+addEventListener('focusout', () => { if (gapWaits) closeGap(); });
 
 /* ---------- reading ---------- */
 const hashFor = p => `#/${bible.names[p.b].replace(/ /g, '-')}/${p.c + 1}${p.v ? '/' + p.v + (p.to > p.v ? '-' + p.to : '') : ''}`;
@@ -844,6 +881,7 @@ $('larger').onclick = () => setSize(size + 1);
 $('more').onclick = showMore;
 let timer;
 $('q').oninput = () => { clearTimeout(timer); timer = setTimeout(() => bible && runSearch(), 200); };
+$('clear-q').onclick = () => { clearTimeout(timer); $('q').value = ''; if (bible) runSearch(); $('q').focus(); };
 $('scope').onchange = () => bible && runSearch();
 $('search-form').onsubmit = e => { e.preventDefault(); clearTimeout(timer); if (bible) runSearch(); $('q').blur(); };
 $('page').addEventListener('click', e => {
