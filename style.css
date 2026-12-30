@@ -84,6 +84,14 @@ mark{background:var(--mark);color:inherit;border-radius:3px}
 #free-first label{display:flex;align-items:center;gap:8px;min-height:44px;font-weight:600}
 #free-first input{width:20px;height:20px;flex:none;accent-color:var(--red)}
 #free-first .link{padding:0}
+.money{display:flex;align-items:center;gap:12px}
+#show-use{width:44px;height:44px;flex:none;border-radius:50%;background:var(--red);color:var(--on-red);font-size:1.25rem;font-weight:700}
+#billing{display:flex;align-items:center;min-height:44px;color:var(--red);font-weight:600}
+#use{padding:14px;margin-top:8px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+#use table{width:100%;margin-top:6px;border-collapse:collapse;font-size:.95rem}
+#use th,#use td{padding:6px 0 6px 8px;text-align:right;font-variant-numeric:tabular-nums}
+#use th:first-child{padding-left:0;text-align:left;font-weight:600}
+#use thead{color:var(--soft)}
 #connect{padding:14px;margin-bottom:16px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
 #connect summary{padding:14px 0 6px;font-weight:650;cursor:pointer}
 #key{margin-top:6px}

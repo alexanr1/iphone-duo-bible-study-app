@@ -329,6 +329,8 @@ const AIS = {
   // Claude and ChatGPT are called directly with the reader's own API key.
   claude: {
     name: 'Claude', slot: 'key-claude', company: 'Anthropic',
+    billing: 'https://platform.claude.com/spending/billing',
+    price: { in: 4, out: 20 }, // dollars per million tokens for the model below, checked 2026-12-30
     // Each step is text, with links as [words, address]. Checked against platform.claude.com/docs/en/get-api-key.
     steps: [
       ['Open the ', ['Claude Console', 'https://platform.claude.com/'], ' and sign in or create an account. It’s separate from the Claude app.'],
@@ -344,13 +346,16 @@ const AIS = {
     body: messages => ({ model: 'claude-opus-5-6', max_tokens: 32000, stream: true, output_config: { effort: 'medium' }, fallbacks: 'default', messages }),
     read(e) {
       if (e.type === 'content_block_delta' && e.delta.type === 'text_delta') return { text: e.delta.text };
-      if (e.type === 'message_delta') return { stop: { refusal: 'refused', max_tokens: 'cut' }[e.delta.stop_reason] };
+      if (e.type === 'message_start') return { use: { in: e.message?.usage?.input_tokens || 0 } };
+      if (e.type === 'message_delta') return { use: { out: e.usage?.output_tokens || 0 }, stop: { refusal: 'refused', max_tokens: 'cut' }[e.delta.stop_reason] };
       if (e.type === 'message_stop') return { done: true };
       if (e.type === 'error') throw Error(e.error?.message);
     },
   },
   chatgpt: {
     name: 'ChatGPT', slot: 'key-chatgpt', company: 'OpenAI',
+    billing: 'https://platform.openai.com/settings/organization/billing/overview',
+    price: { in: 2, out: 10, cached: 0.1 }, // as above
     // Checked against developers.openai.com/api/docs/quickstart and /guides/spend-limits.
     steps: [
       ['Open the ', ['OpenAI Platform', 'https://platform.openai.com/'], ' and sign in or create an account. It may ask to verify your phone number.'],
@@ -364,8 +369,9 @@ const AIS = {
     body: input => ({ model: 'gpt-6.2-sol', max_output_tokens: 32000, stream: true, store: false, input }),
     read(e) {
       if (e.type === 'response.output_text.delta' || e.type === 'response.refusal.delta') return { text: e.delta };
-      if (e.type === 'response.completed') return { done: true };
-      if (e.type === 'response.incomplete') return { stop: 'cut', done: true };
+      const u = e.response?.usage, use = u && { in: u.input_tokens, out: u.output_tokens, cached: u.input_tokens_details?.cached_tokens };
+      if (e.type === 'response.completed') return { use, done: true };
+      if (e.type === 'response.incomplete') return { use, stop: 'cut', done: true };
       if (e.type === 'response.failed') throw Error(e.response?.error?.message);
       if (e.type === 'error') throw Error(e.message);
     },
@@ -376,6 +382,31 @@ const connection = (id = ai) => store.get(AIS[id].slot);
 const freeFirst = () => ai !== 'gemma' && store.get('free-first') !== 'no'; // Claude and ChatGPT step in only when the free AI can't answer
 let chat = []; // { role, text, ai, note? }: the first entry is the prompt with its scriptures
 try { chat = JSON.parse(store.get('chat')) || []; } catch {}
+// What the reader's own key has used on this device. The counts arrive with each answer, so this makes no extra calls.
+function tokenUse(id = ai) {
+  try { return JSON.parse(store.get('use-' + id)); } catch { return null; }
+}
+function addUse(id, use) {
+  const p = AIS[id].price, cached = use.cached || 0, last = { in: use.in || 0, out: use.out || 0 };
+  last.cost = ((last.in - cached) * p.in + cached * (p.cached || 0) + last.out * p.out) / 1e6;
+  const t = tokenUse(id) || { since: Date.now(), answers: 0, in: 0, out: 0, cost: 0 };
+  store.set('use-' + id, JSON.stringify({ since: t.since, answers: t.answers + 1, in: t.in + last.in, out: t.out + last.out, cost: t.cost + last.cost, last }));
+  renderUse();
+}
+const money = d => d < 0.01 ? 'under 1¢' : d < 0.995 ? Math.round(d * 100) + '¢' : '$' + d.toFixed(2);
+function renderUse() {
+  const a = AIS[ai], t = a.price && tokenUse();
+  if (!a.price) return;
+  $('billing').href = a.billing;
+  $('billing').textContent = `${a.name} billing page`;
+  $('use-title').textContent = `${a.name} tokens used on this device`;
+  $('use-none').hidden = !!t;
+  $('use-table').hidden = $('use-reset').hidden = !t;
+  if (!t) return;
+  const row = (name, u) => el('tr', {}, el('th', { scope: 'row' }, name), el('td', {}, u.in.toLocaleString()), el('td', {}, u.out.toLocaleString()), el('td', {}, money(u.cost)));
+  const since = new Date(t.since).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  $('use-rows').replaceChildren(row('Last answer', t.last), row(`${t.answers} answer${t.answers === 1 ? '' : 's'} since ${since}`, t));
+}
 let running = null, wanted = false; // wanted: Ask AI (true) or a typed question ('question') is waiting for a connection
 
 function renderAI() {
@@ -400,6 +431,7 @@ function renderAI() {
   }
   $('connect-status').textContent = '';
   $('key').value = '';
+  renderUse();
 }
 const base64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const random = () => base64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -535,7 +567,7 @@ async function answer() {
   chat.push(reply);
   running = new AbortController();
   const status = $('chat-status');
-  let failed = '', finished = false;
+  let failed = '', finished = false, use = null;
   renderChat();
   status.textContent = a.name + ' is studying…';
   $('chat').lastElementChild.previousElementSibling.scrollIntoView({ block: 'start' });
@@ -571,6 +603,7 @@ async function answer() {
             if (data.trim() === '[DONE]') finished = true;
             if (!data.trim() || finished) continue;
             const got = a.read(JSON.parse(data));
+            if (got?.use) use = { ...use, ...got.use };
             if (got?.by) reply.by = got.by;
             if (got?.text) { reply.text += got.text; clearTimeout(timer); }
             if (got?.stop) reply.note = got.stop === 'cut' ? 'This answer reached its length limit.' : a.name + ' declined to finish this answer.';
@@ -602,6 +635,8 @@ async function answer() {
     if (running.signal.aborted) { failed = 'Stopped.'; break; }
     status.textContent = a.name + ' is studying…';
   }
+  // A stopped answer never sends its final count, so go by the length of what arrived.
+  if (use) addUse(ai, { ...use, out: use.out || Math.ceil(reply.text.length / 4) });
   running = null;
   if (/sticking to the bible alone as the source/i.test(reply.text)) { reply.text = BIBLE_ALONE_REPLY; delete reply.note; }
   if (!reply.text) {
@@ -938,6 +973,8 @@ $('ai').append(...Object.entries(AIS).map(([id, a]) => el('option', { value: id 
 $('ai').onchange = () => { ai = $('ai').value; store.set('ai', ai); $('chat-status').textContent = ''; renderAI(); };
 $('disconnect').onclick = () => { store.set(AIS[ai].slot, ''); renderAI(); };
 $('try-free').onchange = () => { store.set('free-first', $('try-free').checked ? 'yes' : 'no'); renderAI(); };
+$('show-use').onclick = () => { $('use').hidden = !$('use').hidden; $('show-use').setAttribute('aria-expanded', !$('use').hidden); };
+$('use-reset').onclick = () => { store.set('use-' + ai, ''); renderUse(); };
 $('key-form').onsubmit = connect;
 $('sign-in').onclick = $('free-sign-in').onclick = signIn;
 $('ask').onclick = $('ask-bar').onclick = ask;
